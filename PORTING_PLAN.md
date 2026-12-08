@@ -21,7 +21,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 |-----------|-------|--------|---------|--------|
 | M0 | Project scaffold, plan, tooling, repo | ✅ | 2026-12-08 | `c4040d1` |
 | M1 | `utility/` leaf helpers + regex compat layer | ✅ | 2026-12-08 | `c4040d1` |
-| M2 | remaining utilities (logging/file/process) | ✅ | 2026-12-08 | `_pending_` |
+| M2 | remaining utilities (logging/file/process) | ✅ | 2026-12-08 | `ab8740d` |
 | M3 | common + context + CLI args | ⬜ | — | — |
 | M4 | connection + system db | ⬜ | — | — |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
