@@ -1,0 +1,13 @@
+# Runtime dependencies for vertica2synxdb
+#
+# NOTE: db drivers are only needed once the connection/data modules are ported.
+# Phase 1 (utilities) needs only 'cryptography'.
+
+# AES/ECB/PKCS5Padding — must byte-match the Java SecurityUtility output
+cryptography>=3.4
+
+# Vertica source driver (official, Apache-2.0). Added when connection module lands.
+vertica-python>=1.3
+
+# SynxDB / Cloudberry target (PostgreSQL protocol)
+psycopg2-binary>=2.9

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vertica2synxdb"
+version = "0.0.1"
+description = "Migration tool from Vertica to SynxDB (Python port of vertica2hashdata)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "cryptography>=3.4",
+    "vertica-python>=1.3",
+    "psycopg2-binary>=2.9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[project.scripts]
+vertica2synxdb = "vertica2synxdb.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
