@@ -7,22 +7,26 @@ frontend) is a thin REST wrapper and is **out of scope for now**.
 The port proceeds **leaf-first** (modules with fewest dependencies first), each
 phase validated before the next. "Done" means: ported **and** its tests pass.
 
-## Dependency order / phases
+## Milestones (dependency order)
 
-| Phase | Scope | Java sources | Status |
-|-------|-------|--------------|--------|
-| 0 | Project scaffold, plan, tooling | — | ✅ done |
-| 1 | `utility/` leaf helpers + regex compat layer | StringUtility, DateUtility, DataUtility, SecurityUtility, (java_regex: new compat layer) | ✅ done |
-| 2 | remaining utilities + logging/file/process | LogUtility, FileUtility, FileWriterUtil, ProcessUtility, CheckUtility, MessageUtility | ⬜ todo |
-| 3 | common + context | common/{Job,JobType,JobRunInfo}, JobContext, CmdLineArgs | ⬜ todo |
-| 4 | connection + system db | connection/ConnectionPool, sysdb/SYSDBCenter | ⬜ todo |
-| 5 | SQL process (regex engine, 135 rules) | sqlprocess/{SQLConverter, SQLExecutor, SQLScriptReader} | ⬜ todo |
-| 6 | schema migration + DDL model | migrate/schema/** (SchemaMigrationJob, meta/*, ddl/*) | ⬜ todo |
-| 7 | data migration + gpfdist/vsql/COPY/HDFS | migrate/data/DataMigrationJob, perf/* | ⬜ todo |
-| 8 | data comparison | migrate/compare/DataComparisonJob | ⬜ todo |
-| 9 | application (python) migration | migrate/application/python/ApplicationPythonMigrationJob | ⬜ todo |
-| 10 | remaining jobs + entrypoint | query/QueryJob, transfer/TransferJob, testdata/*, Vertica2Hashdata (main) | ⬜ todo |
-| 11 | e2e validation against original scenario corpus | end_to_end_test/** | ⬜ todo |
+| Milestone | Scope | Java sources | Status |
+|-----------|-------|--------------|--------|
+| M0 | Project scaffold, plan, tooling, repo | — | ✅ done |
+| M1 | `utility/` leaf helpers + regex compat layer | StringUtility, DateUtility, DataUtility, SecurityUtility, (java_regex: new compat layer) | ✅ done |
+| M2 | remaining utilities + logging/file/process | LogUtility, FileUtility, FileWriterUtil, ProcessUtility, CheckUtility, MessageUtility | ⬜ todo |
+| M3 | common + context + CLI args | common/{Job,JobType,JobRunInfo}, JobContext, CmdLineArgs | ⬜ todo |
+| M4 | connection + system db | connection/ConnectionPool, sysdb/SYSDBCenter | ⬜ todo |
+| M5 | SQL process (regex engine, 135 rules) | sqlprocess/{SQLConverter, SQLExecutor, SQLScriptReader} | ⬜ todo |
+| M6 | schema migration + DDL model | migrate/schema/** (SchemaMigrationJob, meta/*, ddl/*) | ⬜ todo |
+| M7 | data migration + gpfdist/vsql/COPY/HDFS | migrate/data/DataMigrationJob, perf/* | ⬜ todo |
+| M8 | data comparison | migrate/compare/DataComparisonJob | ⬜ todo |
+| M9 | application (python) migration | migrate/application/python/ApplicationPythonMigrationJob | ⬜ todo |
+| M10 | remaining jobs + entrypoint | query/QueryJob, transfer/TransferJob, testdata/*, Vertica2Hashdata (main) | ⬜ todo |
+| M11 | e2e validation against original scenario corpus | end_to_end_test/** | ⬜ todo |
+
+Acceptance for every milestone: ported **and** its tests pass; M4+ that touch a
+live DB also need a smoke run against a real Vertica/SynxDB before being called
+done (a green unit test that seeds its own state does not prove wiring).
 
 ## Known risk areas (verify with real data, do not assume)
 
