@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 2 / 12 milestones done (M0, M1).**
+**Overall progress: 3 / 12 milestones done (M0, M1, M2).**
 
 ---
 
@@ -21,7 +21,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 |-----------|-------|--------|---------|--------|
 | M0 | Project scaffold, plan, tooling, repo | ✅ | 2026-12-08 | `c4040d1` |
 | M1 | `utility/` leaf helpers + regex compat layer | ✅ | 2026-12-08 | `c4040d1` |
-| M2 | remaining utilities (logging/file/process) | ⬜ | — | — |
+| M2 | remaining utilities (logging/file/process) | ✅ | 2026-12-08 | `_pending_` |
 | M3 | common + context + CLI args | ⬜ | — | — |
 | M4 | connection + system db | ⬜ | — | — |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
@@ -63,15 +63,23 @@ real Vertica/SynxDB is required before marking it done.
 - **Acceptance:** JUnit cases ported → **32 passed**.
 - **Done:** 2026-12-08.
 
-### M2 — Remaining utilities (logging / file / process) ⬜
+### M2 — Remaining utilities (logging / file / process) ✅
 - **Goal:** port the IO/runtime helpers the job modules depend on.
 - **Java sources:** `LogUtility`, `FileUtility`, `FileWriterUtil`,
   `ProcessUtility`, `CheckUtility`, `MessageUtility`.
-- **Deliverables:** full `log_utility` (per-job run/summary log files from
-  context), `file_utility`, `process_utility` (subprocess wrapper used by
-  gpfdist/vsql), etc. + tests.
-- **Acceptance:** log files written in the same layout as Java; subprocess
-  wrapper runs a trivial command; unit tests pass.
+- **Deliverables:** `log_utility` (run-info/summary/per-job log writers +
+  date formatters), `file_utility`, `file_writer_util`, `process_utility`
+  (subprocess wrapper, stdout-only, used later by gpfdist/vsql),
+  `check_utility`, `message_utility` + tests.
+- **Reorg vs Java (deliberate):** `LogUtility.init` no longer creates the
+  model/data/python/testdata/gpfdist input-output folders — those are JobContext's
+  concern and move to the context/orchestration layer in M3. `init` takes only the
+  log paths it needs, so M2 is self-contained. `generate_hdfs_data_delete_cmd`
+  takes explicit HDFS params instead of a JobContext (behaviour unchanged).
+- **Acceptance:** 25 unit tests pass (log file layout, recursive listing, path
+  normalization, column-type file parse, chmod, subprocess capture, ...).
+  Suite total **57 passed**.
+- **Done:** 2026-12-08.
 
 ### M3 — Common + context + CLI args ⬜
 - **Goal:** the central config object and the command-line surface.
@@ -171,4 +179,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
 - **2026-12-08** — M0 + M1 done (`c4040d1`). Repo created
   (`talmacschen-arch/vertica2synxdb`, public). Scaffold + utility leaf modules +
   `java_regex` compat layer. JUnit tests ported to pytest: **32 passed**.
-  Plan relabelled to milestone numbering (`55c3795`).
+  Plan relabelled to milestone numbering (`55c3795`); plan turned into a living
+  progress tracker (`f639a09`).
+- **2026-12-08** — M2 done. Ported LogUtility, FileUtility, FileWriterUtil,
+  ProcessUtility, CheckUtility, MessageUtility + 25 tests. Suite **57 passed**.
+  `LogUtility.init` de-coupled from JobContext folder creation (deferred to M3).
