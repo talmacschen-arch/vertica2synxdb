@@ -25,7 +25,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M3 | common + context + CLI args | ✅ | 2026-12-08 | PR #1, #2 |
 | &nbsp;&nbsp;↳ M3a | common + JobContext | ✅ | 2026-12-08 | PR #1 |
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
-| M4 | connection + system db | ⬜ | — | — |
+| M4 | connection + system db | 🔵 | 2026-12-08 | branch `feat/m4-connection-sysdb` |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
 | M6 | schema migration + DDL model | ⬜ | — | — |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
@@ -117,14 +117,24 @@ real Vertica/SynxDB is required before marking it done.
   datatype maps/sql-function(85)/partition-rule/metadb/column-type map all parse.
 - **Done:** 2026-12-08.
 
-### M4 — Connection + system db ⬜ (first live-DB milestone)
+### M4 — Connection + system db 🔵 (first live-DB milestone; live smoke pending)
 - **Goal:** connect to source/target/system DBs.
 - **Java sources:** `connection/ConnectionPool`, `sysdb/SYSDBCenter`.
 - **Deliverables:** `connection.py` (vertica-python for source, psycopg2 for
-  SynxDB target), `sysdb.py` (job tracking). **Decision to land here:** replace
-  H2 system db with sqlite or postgres.
-- **Acceptance:** real connect to a live Vertica and a live SynxDB; a job row is
-  written to and read from the system db. (See Risk register #1–#3.)
+  SynxDB target), `sysdb.py` (job tracking). **Decision landed here:** H2 system
+  db **replaced** — `opengauss`/`postgresql` → psycopg2, `sqlite` → stdlib
+  sqlite3, `h2` → rejected with migration guidance. `timestampdiff` (MySQL/H2)
+  → dialect-aware `EXTRACT(EPOCH …)` (pg) / `julianday` (sqlite).
+- **Done (unit):** `build_connect_spec` is pure (no driver import / I/O) and is
+  unit-tested for src/dst/meta — opengauss JDBC-url parse, dest-properties, dst
+  post-connect `set warehouse`/`set default_tablespace`, meta password decrypt,
+  h2 rejection. `sysdb` is exercised against a **real sqlite** system db (init
+  DDL, add/update/query round-trip, operator list, logfile fallback, use_meta_db
+  off = no-op). 15 new tests; suite **98 passed**.
+- **Acceptance (pending):** real connect to a live Vertica and a live SynxDB; a
+  job row written to and read from the system db. **Deferred until the user
+  provides connection info** — M4 stays 🔵 (not ✅) until this live smoke passes.
+  (See Risk register #1–#3.)
 
 ### M5 — SQL process (regex engine, 135 rules) ⬜ (core risk)
 - **Goal:** the SQL rewrite engine driven by the JSON rule set.
@@ -177,9 +187,10 @@ real Vertica/SynxDB is required before marking it done.
    Fallback: reuse the `vsql` binary (select-vsql mode). *Verify by M4/M7.*
 2. **opengauss target** — Java uses `org.opengauss.Driver`; no equally mature
    Python driver. Confirm whether opengauss targets are still used before porting
-   that path. *Decide by M4.*
-3. **H2 system db** — Java-only embedded DB; replace with sqlite/postgres.
-   *Land in M4.*
+   that path. *M4: meta `opengauss` is routed to psycopg2 (PG wire protocol);
+   parity vs `org.opengauss.Driver` still needs a live-db check.*
+3. **H2 system db** — Java-only embedded DB; replaced in M4 (sqlite / psycopg2;
+   h2 rejected). ✅ decision landed; live psycopg2/opengauss smoke still pending.
 4. **135 regex rules** — Java `$1` + Java regex syntax vs Python `\g<1>`/`re`.
    Compat layer done (M1); each production rule still needs corpus regression.
    *Verify in M5/M11.*
@@ -221,3 +232,9 @@ re-done as a thin FastAPI/Flask service as a separate track.
   password decryption, validations. 12 new tests; suite **83 passed**. Smoke-
   loaded the real production config successfully. Delivered as PR #2 (stacked on
   the M3a branch). M3 complete.
+- **2026-12-08** — M4 in progress (🔵). `connection.py` + `sysdb.py` ported.
+  H2 replaced: pure `build_connect_spec` for src(vertica-python)/dst(psycopg2)/
+  meta(opengauss|postgresql→psycopg2, sqlite→sqlite3, h2→rejected); dialect-aware
+  job SQL (`EXTRACT(EPOCH)` vs `julianday`). 15 new tests (spec-building +
+  real-sqlite sysdb round-trip); suite **98 passed**. **Live Vertica/SynxDB smoke
+  deferred** until the user supplies connection info — M4 not marked ✅ yet.
