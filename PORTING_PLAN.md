@@ -22,7 +22,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M0 | Project scaffold, plan, tooling, repo | ✅ | 2026-12-08 | `c4040d1` |
 | M1 | `utility/` leaf helpers + regex compat layer | ✅ | 2026-12-08 | `c4040d1` |
 | M2 | remaining utilities (logging/file/process) | ✅ | 2026-12-08 | `ab8740d` |
-| M3 | common + context + CLI args | ⬜ | — | — |
+| M3 | common + context + CLI args | 🔵 | — | — |
+| &nbsp;&nbsp;↳ M3a | common + JobContext | ✅ | 2026-12-08 | `_pending_` |
+| &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ⬜ | — | — |
 | M4 | connection + system db | ⬜ | — | — |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
 | M6 | schema migration + DDL model | ⬜ | — | — |
@@ -81,13 +83,30 @@ real Vertica/SynxDB is required before marking it done.
   Suite total **57 passed**.
 - **Done:** 2026-12-08.
 
-### M3 — Common + context + CLI args ⬜
+### M3 — Common + context + CLI args 🔵 (split into M3a / M3b)
 - **Goal:** the central config object and the command-line surface.
 - **Java sources:** `common/{Job, JobType, JobRunInfo}`, `JobContext` (1061),
   `CmdLineArgs` (2225).
-- **Deliverables:** `context.py`, `cli.py`, `common/`. argparse/click-based CLI.
-- **Acceptance:** every Java CLI option parses to the same context fields;
-  config JSON (`v2h.json`) is read identically; option-parsing unit tests pass.
+- Split because of size (3.3k LOC): **M3a** = common + JobContext (data holder +
+  computed accessors); **M3b** = CmdLineArgs (CLI option parsing + JSON config
+  load that populates JobContext).
+
+#### M3a — common + JobContext ✅
+- **Deliverables:** `common/{job_type, job, job_run_info}.py`, `context.py`
+  (~130 fields + computed accessors: folder paths, compression clause rewrite,
+  column-value separator logic, external-table options, schema.table CSV map,
+  `task_has_job`) + tests.
+- **Acceptance:** 14 unit tests (folder getters, task_has_job, orientation
+  validation, compression-clause rewrite branches, separator x01/mc/plain,
+  external-table options, whitespace-stripped table names, CSV schema map incl.
+  conflict handling). Suite total **71 passed**.
+- **Done:** 2026-12-08.
+
+#### M3b — CmdLineArgs ⬜
+- **Deliverables:** `cli.py` (argparse-based), JSON config (`v2h.json`) loader
+  that fills JobContext; wires the input/output folder creation deferred from M2.
+- **Acceptance:** every Java CLI option parses to the same context fields; config
+  JSON is read identically; option-parsing tests pass.
 
 ### M4 — Connection + system db ⬜ (first live-DB milestone)
 - **Goal:** connect to source/target/system DBs.
@@ -184,3 +203,7 @@ re-done as a thin FastAPI/Flask service as a separate track.
 - **2026-12-08** — M2 done. Ported LogUtility, FileUtility, FileWriterUtil,
   ProcessUtility, CheckUtility, MessageUtility + 25 tests. Suite **57 passed**.
   `LogUtility.init` de-coupled from JobContext folder creation (deferred to M3).
+- **2026-12-08** — M3a done (common + JobContext). ~130-field context data holder
+  + computed accessors + CSV schema map; common package (JobType/Job/JobRunInfo).
+  14 new tests; suite **71 passed**. M3b (CmdLineArgs) still pending.
+  First milestone delivered via pull request (PR-per-milestone workflow adopted).
