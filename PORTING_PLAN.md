@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 3 / 12 milestones done (M0, M1, M2).**
+**Overall progress: 4 / 12 milestones done (M0, M1, M2, M3).**
 
 ---
 
@@ -22,9 +22,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M0 | Project scaffold, plan, tooling, repo | ✅ | 2026-12-08 | `c4040d1` |
 | M1 | `utility/` leaf helpers + regex compat layer | ✅ | 2026-12-08 | `c4040d1` |
 | M2 | remaining utilities (logging/file/process) | ✅ | 2026-12-08 | `ab8740d` |
-| M3 | common + context + CLI args | 🔵 | — | — |
+| M3 | common + context + CLI args | ✅ | 2026-12-08 | PR #1, #2 |
 | &nbsp;&nbsp;↳ M3a | common + JobContext | ✅ | 2026-12-08 | PR #1 |
-| &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
 | M4 | connection + system db | ⬜ | — | — |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
 | M6 | schema migration + DDL model | ⬜ | — | — |
@@ -102,11 +102,20 @@ real Vertica/SynxDB is required before marking it done.
   conflict handling). Suite total **71 passed**.
 - **Done:** 2026-12-08.
 
-#### M3b — CmdLineArgs ⬜
-- **Deliverables:** `cli.py` (argparse-based), JSON config (`v2h.json`) loader
-  that fills JobContext; wires the input/output folder creation deferred from M2.
-- **Acceptance:** every Java CLI option parses to the same context fields; config
-  JSON is read identically; option-parsing tests pass.
+#### M3b — CmdLineArgs ✅
+- **Deliverables:** `cli.py` (argparse-based, 123 options), JSON config loader
+  (`read_config_file`) with general-config merge (general overrides main),
+  source/target warehouse-map population, CLI override layer, password
+  decryption, and the config validations.
+- **Note:** the input/output folder *creation* is deferred to the entrypoint
+  (M10), not here — `cli` only fills the context.
+- **Acceptance:** 12 unit tests (config defaults, warehouse-map population, CLI
+  override precedence, no-stat-column/row-limit, password decryption, query mode,
+  invalid mode/job-type/drop-before-create, missing warehouse, unknown option,
+  include-table-file). Suite total **83 passed**. Plus a smoke load of the real
+  production config (`v2h-1.0.0.json` + `v2h.json`): job_type/warehouse maps/
+  datatype maps/sql-function(85)/partition-rule/metadb/column-type map all parse.
+- **Done:** 2026-12-08.
 
 ### M4 — Connection + system db ⬜ (first live-DB milestone)
 - **Goal:** connect to source/target/system DBs.
@@ -207,3 +216,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
   + computed accessors + CSV schema map; common package (JobType/Job/JobRunInfo).
   14 new tests; suite **71 passed**. M3b (CmdLineArgs) still pending.
   First milestone delivered via pull request (PR-per-milestone workflow adopted).
+- **2026-12-08** — M3b done (CmdLineArgs). `cli.py`: 123 options, JSON config
+  loader + general-config merge, warehouse-map population, CLI override layer,
+  password decryption, validations. 12 new tests; suite **83 passed**. Smoke-
+  loaded the real production config successfully. Delivered as PR #2 (stacked on
+  the M3a branch). M3 complete.
