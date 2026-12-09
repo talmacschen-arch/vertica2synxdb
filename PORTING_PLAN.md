@@ -11,7 +11,9 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 4 / 12 milestones done (M0, M1, M2, M3).**
+**Overall progress: 5 / 12 milestones done (M0, M1, M2, M3, M4).**
+(M5 — the SQL rewrite engine — is done on its own branch `feat/m5-sqlprocess-regex-engine`;
+it is not in this M4 branch's tree and will show ✅ once the branches merge.)
 
 ---
 
@@ -25,7 +27,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M3 | common + context + CLI args | ✅ | 2026-12-08 | PR #1, #2 |
 | &nbsp;&nbsp;↳ M3a | common + JobContext | ✅ | 2026-12-08 | PR #1 |
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
-| M4 | connection + system db | 🔵 | 2026-12-08 | branch `feat/m4-connection-sysdb` |
+| M4 | connection + system db | ✅ | 2026-12-09 | branch `feat/m4-connection-sysdb` |
 | M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
 | M6 | schema migration + DDL model | ⬜ | — | — |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
@@ -117,7 +119,7 @@ real Vertica/SynxDB is required before marking it done.
   datatype maps/sql-function(85)/partition-rule/metadb/column-type map all parse.
 - **Done:** 2026-12-08.
 
-### M4 — Connection + system db 🔵 (first live-DB milestone; live smoke pending)
+### M4 — Connection + system db ✅ (first live-DB milestone; live smoke passed)
 - **Goal:** connect to source/target/system DBs.
 - **Java sources:** `connection/ConnectionPool`, `sysdb/SYSDBCenter`.
 - **Deliverables:** `connection.py` (vertica-python for source, psycopg2 for
@@ -131,10 +133,34 @@ real Vertica/SynxDB is required before marking it done.
   h2 rejection. `sysdb` is exercised against a **real sqlite** system db (init
   DDL, add/update/query round-trip, operator list, logfile fallback, use_meta_db
   off = no-op). 15 new tests; suite **98 passed**.
-- **Acceptance (pending):** real connect to a live Vertica and a live SynxDB; a
-  job row written to and read from the system db. **Deferred until the user
-  provides connection info** — M4 stays 🔵 (not ✅) until this live smoke passes.
-  (See Risk register #1–#3.)
+- **Acceptance (met 2026-12-09):** live smoke `tests/live_smoke_m4.py` run
+  against a real **Vertica 25.3.0-8** source (`10.14.6.202:30358`, K8s CE — the
+  11.x RPM was unobtainable, so the source is 25.x) and a real **SynxDB /
+  Apache Cloudberry 2.5.5** target (`192.168.195.236:5432`). It drives the
+  *actual* `connection.py` + `sysdb.py`: `build_connect_spec` for src/dst/meta,
+  live `select version()` on both, then the full sysdb round-trip on a **postgres
+  system db** — `init` (create table + version) → `add_job` (real write) →
+  `query_job` (real read-back, state=inprogress) → `update_job`→success (end ts +
+  execution-time populated) → date-range filter (in/out of range) → operator
+  list. All checks pass; exit 0. The smoke uses a **dedicated throwaway database**
+  (`v2s_meta_smoke`, created then dropped) so it never collides with user tables.
+- **Bug found by the live smoke (fixed in this milestone):** `query_job` with no
+  date filter emitted `job_begin_timestamp >= '0000-01-01'`, which PostgreSQL /
+  Cloudberry rejects (`DatetimeFieldOverflow`, no year zero). The 98 sqlite unit
+  tests could not catch it — sqlite compares timestamps as plain strings, so the
+  sentinel parsed fine there but fails on the real wire protocol. Fix: when no
+  date is given, **skip** the date predicates entirely (dialect-portable, keeps
+  the "match all" intent) instead of emitting the Java `0000-01-01`/`9999-01-01`
+  sentinels. This is exactly the class of bug the "live smoke required" rule exists
+  to catch.
+- **Operational caveat surfaced (not a code bug):** the system-db table is named
+  `jobs` unqualified. Pointing the metadb at a *shared* database that already has
+  a user table called `jobs` (the target `gpadmin` db here had an unrelated 50k-row
+  HR sample `jobs` table) makes `create table if not exists` a silent no-op and the
+  insert hit the wrong table. The system db is meant to be a dedicated database/
+  schema (the Java original used a separate H2/opengauss instance); the live smoke
+  therefore isolates it. Worth a dedicated-schema note in M10 wiring/docs.
+- **Done:** 2026-12-09. (See Risk register #1–#3.)
 
 ### M5 — SQL process (regex engine, 135 rules) ⬜ (core risk)
 - **Goal:** the SQL rewrite engine driven by the JSON rule set.
@@ -238,3 +264,17 @@ re-done as a thin FastAPI/Flask service as a separate track.
   job SQL (`EXTRACT(EPOCH)` vs `julianday`). 15 new tests (spec-building +
   real-sqlite sysdb round-trip); suite **98 passed**. **Live Vertica/SynxDB smoke
   deferred** until the user supplies connection info — M4 not marked ✅ yet.
+- **2026-12-09** — M4 done (✅). User supplied both live clusters, so the pending
+  live smoke was run. Added `tests/live_smoke_m4.py` (env-cred'd, not pytest-
+  collected): drives the real `connection.py` + `sysdb.py` against a live
+  **Vertica 25.3.0-8** source + live **SynxDB / Cloudberry 2.5.5** target, with a
+  **dedicated throwaway postgres system db** — connect both, `init`/`add_job`/
+  `query_job`/`update_job`/date-range/operator-list all pass (exit 0). The smoke
+  **found a real portability bug**: `query_job`'s empty-date path emitted
+  `'0000-01-01'`, which Postgres/Cloudberry reject (`DatetimeFieldOverflow`); the
+  98 sqlite unit tests missed it (sqlite compares timestamps as strings). Fixed by
+  skipping the date predicates when no date is given. Also surfaced an operational
+  caveat: the unqualified `jobs` table name collides with a user table if the
+  metadb shares a database (the live `gpadmin` db had an unrelated 50k-row HR
+  `jobs` table) — the system db must be a dedicated database/schema; the smoke
+  isolates it. Unit suite unchanged (**98 passed**) after the fix.
