@@ -1,0 +1,36 @@
+{
+  "_comment": [
+    "Vertica 25.x -> SynxDB 4.x datatype mapping (M6b). Merge these arrays into",
+    "your v2h.json 'datatype-map' / 'datatype-map-v2'. Target types were verified",
+    "against live SynxDB 4.5 = Apache Cloudberry 2.5.5 (version() has no 'Enterprise').",
+    "datatype-map runs BEFORE datatype-map-v2 (collate), so proprietary types are",
+    "rewritten first, then string types get collate \"C\".",
+    "Verified accepted natively (no rule needed): bigint, numeric, float, boolean,",
+    "char, varchar, text, date, timestamp, timestamptz, interval, uuid, bytea.",
+    "Rejected by SynxDB, hence the rules below: long varchar, (long) varbinary,",
+    "geometry(N)/geography(N) (the TYPE exists via PostGIS, only Vertica's size",
+    "modifier is rejected, so it is stripped)."
+  ],
+  "datatype-map": [
+    { "match-type": "regex", "from": "(?i)long\\s+varbinary\\s*(\\(\\s*\\d+\\s*\\))?", "to": "bytea" },
+    { "match-type": "regex", "from": "(?i)varbinary\\s*(\\(\\s*\\d+\\s*\\))?", "to": "bytea" },
+    { "match-type": "regex", "from": "(?i)long\\s+varchar\\s*(\\(\\s*\\d+\\s*\\))?", "to": "text" },
+    { "match-type": "regex", "from": "(?i)geometry\\s*\\(\\s*\\d+\\s*\\)", "to": "geometry" },
+    { "match-type": "regex", "from": "(?i)geography\\s*\\(\\s*\\d+\\s*\\)", "to": "geography" },
+    { "match-type": "regex", "from": "\\sint(,|\\s|\\))", "to": " bigint$1" },
+    { "match-type": "regex", "from": "\\sdatetime(,|\\s|\\))", "to": " timestamp$1" }
+  ],
+  "datatype-map-v2": [
+    {
+      "description": "collateC: add collate C for string datatype",
+      "mapping-rule-logic": "once",
+      "mapping-rule-list": [
+        { "match-type": "regex", "from": "(?i)\\svarchar(\\s*\\(\\s*\\d+\\s*\\))", "to": " varchar$1 collate \"C\" " },
+        { "match-type": "regex", "from": "(?i)\\schar(\\s*\\(\\s*\\d+\\s*\\))", "to": " char$1 collate \"C\" " },
+        { "match-type": "regex", "from": "(?i)\\svarchar(,|\\s|\\))", "to": " varchar collate \"C\" $1" },
+        { "match-type": "regex", "from": "(?i)\\schar(,|\\s|\\))", "to": " char collate \"C\" $1" },
+        { "match-type": "regex", "from": "(?i)\\stext(,|\\s|\\))", "to": " text collate \"C\" $1" }
+      ]
+    }
+  ]
+}
