@@ -127,7 +127,13 @@ def query_job(ctx: JobContext, job_operator: str, job_type: str,
     conn = connection.get_connection_new(ctx, "meta")
     try:
         if string_utility.is_empty_string(job_date):
-            job_date_from, job_date_to = "0000-01-01", "9999-01-01"
+            # No date filter: skip the date bounds entirely. The Java original
+            # used '0000-01-01'/'9999-01-01' sentinels (fine on H2/MySQL), but
+            # PostgreSQL/Cloudberry rejects '0000-01-01' (no year zero) with
+            # DatetimeFieldOverflow. Leaving the bounds empty is dialect-portable
+            # and preserves the "match all" intent (the is_not_empty_string
+            # guards below then drop both clauses).
+            job_date_from, job_date_to = "", ""
         else:
             job_date_from, job_date_to = job_date.split("-")[0], job_date.split("-")[1]
 
