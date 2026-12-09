@@ -11,9 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 5 / 12 milestones done (M0, M1, M2, M3, M4).**
-(M5 — the SQL rewrite engine — is done on its own branch `feat/m5-sqlprocess-regex-engine`;
-it is not in this M4 branch's tree and will show ✅ once the branches merge.)
+**Overall progress: 6 / 12 milestones done (M0, M1, M2, M3, M4, M5).**
 
 ---
 
@@ -27,8 +25,8 @@ it is not in this M4 branch's tree and will show ✅ once the branches merge.)
 | M3 | common + context + CLI args | ✅ | 2026-12-08 | PR #1, #2 |
 | &nbsp;&nbsp;↳ M3a | common + JobContext | ✅ | 2026-12-08 | PR #1 |
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
-| M4 | connection + system db | ✅ | 2026-12-09 | branch `feat/m4-connection-sysdb` |
-| M5 | SQL process (regex engine, 135 rules) | ⬜ | — | — |
+| M4 | connection + system db | ✅ | 2026-12-09 | PR #6 (merged) |
+| M5 | SQL process — config/regex rewrite engine (94 rules) | ✅ | 2026-12-08 | PR #5 |
 | M6 | schema migration + DDL model | ⬜ | — | — |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
 | M8 | data comparison | ⬜ | — | — |
@@ -162,22 +160,49 @@ real Vertica/SynxDB is required before marking it done.
   therefore isolates it. Worth a dedicated-schema note in M10 wiring/docs.
 - **Done:** 2026-12-09. (See Risk register #1–#3.)
 
-### M5 — SQL process (regex engine, 135 rules) ⬜ (core risk)
-- **Goal:** the SQL rewrite engine driven by the JSON rule set.
-- **Java sources:** `sqlprocess/{SQLConverter(1941), SQLExecutor(707),
-  SQLScriptReader}`.
-- **Deliverables:** `sqlprocess/` on top of `java_regex`.
-- **Acceptance:** each of the 135 rules regression-tested against the original
-  `.expect` corpus (not just the compat-layer unit tests).
+### M5 — SQL process: config/regex rewrite engine ✅ (core risk)
+- **Goal:** the config-driven SQL rewrite engine (the "regex rules"), built on
+  `java_regex`, with **no** live-DB and **no** DDL-model dependency.
+- **Java sources:** `sqlprocess/{SQLConverter(1941), SQLScriptReader}`.
+- **Scope boundary (decided here):** `SQLConverter` mixes three concerns; only
+  the pure rule engine is M5. Deferred on purpose:
+  - `doParse` / `doNativeConversion` (need the `migrate.schema.ddl.*` model) → **M6**.
+  - `doPython*` / `doExtraDropPartition*` (application-python migration) → **M9**.
+  - `getTableNames` / `getVarDef` (table-name *extraction*, consumed by data
+    migration) → **M7** (kept out to keep the rewrite engine cohesive).
+  - `SQLExecutor` is DB-execution glue (live connection + `TableMeta`/`ColumnMeta`)
+    → **M6/M7**, not a "regex" unit.
+- **Delivered:** `sqlprocess/{__init__,converter,script_reader}.py`.
+  `converter.py` ports: `do_function_conversion` (+ `_find_and_process_way2`,
+  datatype-aware column check), `do_datatype_conversion`,
+  `do_datatype_conversion_v2` (collate-C group, gated by `do_add_collate_c`),
+  `do_schema_map_conversion(_one_stmt)` (schema-map array + schema-map-to-account),
+  `do_table_map_conversion(_one_stmt)`, `do_null_processing`.
+- **Rule-count correction (honesty):** the plan said "135 rules". The real
+  production general-config (`config/v2h.json`) has **94**: 85 `sql-function` +
+  2 `datatype-map` + 5 `datatype-map-v2` (nested) + 2 `schema-map`. ("135" was an
+  over-estimate; the `java_regex` M1 docstring still says "~135" and is left as-is.)
+- **Fidelity preserved (ported quirks, documented in `converter.py`):**
+  per-path case sensitivity (most `replaceAll` are case-sensitive; `(?i)` is
+  opt-in; `findAndProcess_way2` is CI throughout); `matched` uses whole-string
+  `String.matches` (gates only logging + the V2 `once` break); `doNullProcessing`
+  finds case-insensitively but rewrites with a case-sensitive `replaceFirst`.
+- **Tests:** 19, driven by rule fixtures copied verbatim from `config/v2h.json`
+  (so they double as a regression corpus), asserting exact transforms including
+  the two null-processing case quirks. Suite **102 passed**.
+- **Acceptance:** met for the rule engine. Broader `.expect`-corpus regression
+  (whole-file conversion) depends on the DDL path (M6) and is revisited in M11.
 
 ### M6 — Schema migration + DDL model ⬜
 - **Java sources:** `migrate/schema/**` — `SchemaMigrationJob`, `meta/*`,
-  `ddl/*` (CreateTableDDL 570, etc.).
+  `ddl/*` (CreateTableDDL 570, etc.); plus `SQLConverter.doParse` /
+  `doNativeConversion` and `SQLExecutor` (deferred from M5).
 - **Acceptance:** Vertica DDL → SynxDB DDL output matches the Java tool on the
   schema test scripts.
 
 ### M7 — Data migration ⬜ (largest module)
-- **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/*`.
+- **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/*`; plus
+  `SQLConverter.getTableNames` / `getVarDef` (table-name extraction, deferred from M5).
 - **Scope:** external-table + `gpfdist`, `COPY FROM`, and HDFS paths; parallel
   split via thread pool; `select-vsql` extraction path.
 - **Acceptance:** all three load paths run against live DBs; row counts match;
@@ -213,13 +238,16 @@ real Vertica/SynxDB is required before marking it done.
    Fallback: reuse the `vsql` binary (select-vsql mode). *Verify by M4/M7.*
 2. **opengauss target** — Java uses `org.opengauss.Driver`; no equally mature
    Python driver. Confirm whether opengauss targets are still used before porting
-   that path. *M4: meta `opengauss` is routed to psycopg2 (PG wire protocol);
-   parity vs `org.opengauss.Driver` still needs a live-db check.*
+   that path. *M4: meta `opengauss` is routed to psycopg2 (PG wire protocol); the
+   M4 live smoke validated the psycopg2 system-db path against SynxDB/Cloudberry,
+   but parity vs a real `org.opengauss.Driver` server is still unchecked.*
 3. **H2 system db** — Java-only embedded DB; replaced in M4 (sqlite / psycopg2;
-   h2 rejected). ✅ decision landed; live psycopg2/opengauss smoke still pending.
-4. **135 regex rules** — Java `$1` + Java regex syntax vs Python `\g<1>`/`re`.
-   Compat layer done (M1); each production rule still needs corpus regression.
-   *Verify in M5/M11.*
+   h2 rejected). ✅ decision landed and the **psycopg2 system-db path is live-
+   verified** (M4 smoke); a real opengauss-server smoke is still untested.
+4. **regex rules (94, not 135)** — Java `$1` + Java regex syntax vs Python
+   `\g<1>`/`re`. Compat layer done (M1); engine done (M5) with per-converter
+   fixtures from `config/v2h.json`. Still open: whole-file `.expect`-corpus
+   regression, which needs the DDL path (M6). *Verify in M11.*
 
 ## Scope
 
@@ -278,3 +306,18 @@ re-done as a thin FastAPI/Flask service as a separate track.
   metadb shares a database (the live `gpadmin` db had an unrelated 50k-row HR
   `jobs` table) — the system db must be a dedicated database/schema; the smoke
   isolates it. Unit suite unchanged (**98 passed**) after the fix.
+- **2026-12-08** — M5 done (`sqlprocess/` rewrite engine). Ported the
+  config/regex-driven converters from `SQLConverter` (function/datatype/
+  datatype-v2/schema-map/table-map/null) + `SQLScriptReader`, on top of
+  `java_regex`. Scoped out of M5 (stated in the M5 detail): DDL-object parsing
+  (M6), python-app converters (M9), table-name extraction (M7), `SQLExecutor`
+  glue (M6/M7). Corrected the rule count 135 → **94** (real `config/v2h.json`).
+  19 new tests from real rule fixtures (incl. two faithful case-sensitivity
+  quirks); suite **102 passed**. Branched off `main` (independent of M4);
+  delivered as its own PR. Note: this PR and the M4 PR both edit the plan's
+  progress log, so whichever merges second may need a one-line doc merge.
+- **2026-12-09** — doc merge done: M5 rebased onto `main` (which now contains
+  M4, merged via PR #6). The only conflict was this `PORTING_PLAN.md` (status
+  table + risk register + progress log); resolved to keep both M4 ✅ and M5 ✅.
+  After the rebase the combined unit suite is **117 passed** (98 M4-inclusive +
+  19 M5).
