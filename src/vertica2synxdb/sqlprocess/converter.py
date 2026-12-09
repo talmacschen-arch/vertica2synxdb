@@ -326,3 +326,233 @@ def do_null_processing(stmts: List[str], ctx: JobContext) -> List[str]:
         converted.append(stmt_new)
 
     return converted
+
+
+# --------------------------------------------------------------------------- #
+# native DDL conversion: parse + orchestrate (SQLConverter.doParse /           #
+# doNativeConversion), plus a V25-specific namespace pre-pass.                 #
+# --------------------------------------------------------------------------- #
+#
+# The DDL subclasses in ``.ddl`` import this module (for do_datatype_conversion
+# etc.), so ``.ddl`` is imported lazily inside these functions to avoid a
+# circular import at module load.
+
+
+def _collapse_upper(stmt: str) -> str:
+    """Java ``stmt.toUpperCase().replaceAll("\\s+", " ")`` for keyword matching."""
+    return re.sub(r"\s+", " ", stmt.upper())
+
+
+def do_parse(stmt: str, ctx: JobContext):
+    """Dispatch one EXPORT_OBJECTS statement to its DDLObj subclass.
+
+    Faithful port of Java ``SQLConverter.doParse``: comment lines go to RawDDL;
+    otherwise the first matching keyword (substring of the whitespace-collapsed,
+    upper-cased statement) wins, in the Java order. The order is load-bearing but
+    non-overlapping — e.g. ``CREATE LOCAL TEMPORARY TABLE`` does not contain the
+    substring ``CREATE TABLE``, so temp tables dispatch correctly even though they
+    are checked after CreateTableDDL. Anything unmatched is RawDDL (passthrough).
+    """
+    from .ddl import (
+        RawDDL, CreateTableDDL, CommentTableDDL, CommentColumnDDL,
+        CreateProjectionDDL, KSafeDDL, CreateTemporaryTableDDL,
+        CreateFunctionDDL, AlterTableDDL,
+    )
+
+    if stmt.strip().startswith("--"):
+        obj = RawDDL(ctx)
+    else:
+        collapsed = _collapse_upper(stmt)
+        if "CREATE TABLE" in collapsed:
+            obj = CreateTableDDL(ctx)
+        elif "COMMENT ON TABLE" in collapsed:
+            obj = CommentTableDDL(ctx)
+        elif "COMMENT ON COLUMN" in collapsed:
+            obj = CommentColumnDDL(ctx)
+        elif "CREATE PROJECTION" in collapsed:
+            obj = CreateProjectionDDL(ctx)
+        elif "SELECT MARK_DESIGN_KSAFE" in collapsed:
+            obj = KSafeDDL(ctx)
+        elif "CREATE LOCAL TEMPORARY TABLE" in collapsed:
+            obj = CreateTemporaryTableDDL(ctx)
+        elif "CREATE FUNCTION" in collapsed:
+            obj = CreateFunctionDDL(ctx)
+        elif "ALTER TABLE" in collapsed:
+            obj = AlterTableDDL(ctx)
+        else:
+            obj = RawDDL(ctx)
+
+    obj.parse(stmt)
+    return obj
+
+
+# Vertica 25 EXPORT_OBJECTS prefixes every object name with a namespace
+# (``default_namespace`` by default): three-part ``ns.schema.table`` (four-part
+# ``ns.schema.table.col`` for COMMENT ON COLUMN). The Java original targeted an
+# older Vertica with two-part names and does NOT strip it, so the parse regexes in
+# the DDL subclasses assume ``schema.table``. This pre-pass normalizes V25 names
+# back to two-part. It is the version-sensitive layer (M6 design §6/§8.10).
+_NS_DETECT = re.compile(r"CREATE\s+(?:TABLE|PROJECTION)\s+(\w+)\.\w+\.\w+", re.IGNORECASE)
+
+
+def _detect_source_namespace(stmts: List[str]):
+    """Return the V25 namespace prefix, or None for a two-part (pre-V25) dump.
+
+    Self-gating: a pre-V25 dump has only two-part ``CREATE TABLE schema.table``
+    names, so nothing matches and stripping is skipped (Java-identical behavior).
+    M6b's online path, which knows the namespace from the connection, can strip
+    with a known value instead of re-detecting.
+    """
+    for stmt in stmts:
+        m = _NS_DETECT.search(stmt)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _strip_namespace(stmt: str, ns: str) -> str:
+    """Strip the ``<ns>.`` object-name prefix wherever it appears in ``stmt``.
+
+    ``ns`` is a bare identifier; a word-boundary-anchored literal strip turns
+    ``CREATE SCHEMA ns.s`` -> ``CREATE SCHEMA s``, ``ns.s.t`` -> ``s.t`` and
+    ``ns.s.t.col`` -> ``s.t.col``. In a schema-only EXPORT_OBJECTS dump the
+    namespace identifier only ever appears as a dotted name prefix, so this is
+    deterministic.
+    """
+    return re.sub(r"\b" + re.escape(ns) + r"\.", "", stmt)
+
+
+def do_native_conversion(stmts: List[str], ctx: JobContext) -> List[str]:
+    """Convert a list of Vertica DDL statements to target (SynxDB) DDL.
+
+    Port of Java ``SQLConverter.doNativeConversion``, three rounds:
+      1. parse each statement into a DDLObj;
+      2. (2.1) fix CommentColumnDDL names that still carry a projection ``_suffix``;
+         (2.2a) inject each table's distribution key from its projection's
+         ``SEGMENTED BY``; (2.2b) remap CommentColumnDDL still on a projection NAME
+         to the real table name;
+      3. render every object via ``convert()``.
+
+    Deviations from Java (deliberate, M6 design):
+      * V25 namespace pre-pass (Java had none; see ``_strip_namespace``).
+      * Distribution-key injection is deterministic (``_inject_distribution_keys``):
+        Java looped projections and let the last one win, so an UNSEGMENTED
+        projection listed after the SEGMENTED super projection would null the key
+        (design §8.4). Here the super SEGMENTED projection wins, else the first
+        SEGMENTED projection, and UNSEGMENTED projections never clear a found key.
+    """
+    _dbg(ctx, "doNativeConversion, input stmts [%s]\n", "\n".join(stmts))
+
+    # V25 namespace pre-pass (no-op for a pre-V25 two-part dump).
+    ns = _detect_source_namespace(stmts)
+    if ns:
+        _dbg(ctx, "doNativeConversion, stripping source namespace [%s]\n", ns)
+        # Only object names are normalized; comment-only blocks pass through
+        # verbatim (so the namespace token inside a '--' comment is left alone).
+        stmts = [s if s.strip().startswith("--") else _strip_namespace(s, ns)
+                 for s in stmts]
+
+    # Round 1: parse
+    ddl_objs = [do_parse(stmt, ctx) for stmt in stmts]
+
+    # Round 2.1: CommentColumnDDL projection-suffix table-name correction
+    _adjust_comment_column_suffix(ddl_objs)
+
+    # Round 2.2a: distribution-key injection (deterministic)
+    _inject_distribution_keys(ddl_objs)
+
+    # Round 2.2b: CommentColumnDDL projection-name -> real table-name remap
+    _remap_comment_column_projection_to_table(ddl_objs)
+
+    # Round 3: convert
+    converted = [obj.convert() for obj in ddl_objs]
+    _dbg(ctx, "doNativeConversion, output stmts [%s]\n", "\n".join(converted))
+    return converted
+
+
+def _adjust_comment_column_suffix(ddl_objs: List) -> None:
+    """Round 2.1: a column comment that Vertica attached to a projection name
+    (``..._super``) rather than the real table is de-suffixed when the de-suffixed
+    name matches a projection. Faithful port of doNativeConversion round 2.1.
+    """
+    from .ddl import CreateProjectionDDL, CommentColumnDDL
+
+    projections = [o for o in ddl_objs if isinstance(o, CreateProjectionDDL)]
+    for cc in ddl_objs:
+        if not isinstance(cc, CommentColumnDDL):
+            continue
+        schema_table = cc.get_schema_table_name()
+
+        # Already matches a projection name -> leave it (round 2.2b handles remap).
+        if any(p.schema_projection_name
+               and schema_table.lower() == p.schema_projection_name.lower()
+               for p in projections):
+            continue
+
+        table_name = cc.table_name or ""
+        # Java substring(0, lastIndexOf("_")) throws when there is no "_";
+        # treat that as "cannot de-suffix" (deterministic, avoids a crash).
+        if "_" not in table_name:
+            continue
+        new_table = table_name[: table_name.rfind("_")]
+        new_schema_table = "%s.%s" % (cc.schema_name, new_table)
+
+        # First projection matching EITHER the de-suffixed name (-> adjust) or the
+        # current schema.table as a projection's base table (-> already correct).
+        for p in projections:
+            if (p.schema_projection_name
+                    and new_schema_table.lower() == p.schema_projection_name.lower()):
+                cc.table_name = new_table
+                break
+            if (p.schema_table_name
+                    and schema_table.lower() == p.schema_table_name.lower()):
+                break
+
+
+def _inject_distribution_keys(ddl_objs: List) -> None:
+    """Round 2.2a: set each CreateTableDDL's distribution key from its projection's
+    ``SEGMENTED BY``. Deterministic (M6 design §8.4): the SEGMENTED ``_super``
+    projection wins; otherwise the first SEGMENTED projection; an UNSEGMENTED
+    projection (segmented_by is None) is never a source and never clears a key.
+    """
+    from .ddl import CreateTableDDL, CreateProjectionDDL
+
+    for ct in ddl_objs:
+        if not isinstance(ct, CreateTableDDL):
+            continue
+        table_name = (ct.schema_table_name or "").lower()
+        chosen = None
+        chosen_is_super = False
+        for p in ddl_objs:
+            if not isinstance(p, CreateProjectionDDL):
+                continue
+            if not p.schema_table_name or p.schema_table_name.lower() != table_name:
+                continue
+            if p.segmented_by is None:  # UNSEGMENTED: not a distribution source
+                continue
+            is_super = bool(p.schema_projection_name) and \
+                p.schema_projection_name.lower().endswith("_super")
+            if chosen is None or (is_super and not chosen_is_super):
+                chosen, chosen_is_super = p.segmented_by, is_super
+        if chosen is not None:
+            ct.segmented_by = chosen
+
+
+def _remap_comment_column_projection_to_table(ddl_objs: List) -> None:
+    """Round 2.2b: a column comment still written against a projection NAME is
+    remapped to the projection's real base table. Faithful port.
+    """
+    from .ddl import CreateProjectionDDL, CommentColumnDDL
+
+    for p in ddl_objs:
+        if not isinstance(p, CreateProjectionDDL) or not p.schema_projection_name:
+            continue
+        proj_name = p.schema_projection_name
+        proj_table = p.schema_table_name
+        for cc in ddl_objs:
+            if not isinstance(cc, CommentColumnDDL):
+                continue
+            cc_schema_table = cc.get_schema_table_name()
+            if cc_schema_table.lower() == proj_name.lower():
+                if proj_table and cc_schema_table.lower() != proj_table.lower():
+                    cc.adjust_schema_table_name(proj_table)
