@@ -27,7 +27,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
 | M4 | connection + system db | ✅ | 2026-12-09 | PR #6 (merged) |
 | M5 | SQL process — config/regex rewrite engine (94 rules) | ✅ | 2026-12-08 | PR #5 |
-| M6 | schema migration + DDL model | ⬜ | — | — |
+| M6 | schema migration + DDL model | 🟦 | — | M6a done, M6b open |
+| &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | `feat/m6a-ddl-model` (local, unpushed) |
+| &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ⬜ | — | — |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
 | M8 | data comparison | ⬜ | — | — |
 | M9 | application (python) migration | ⬜ | — | — |
@@ -193,12 +195,32 @@ real Vertica/SynxDB is required before marking it done.
 - **Acceptance:** met for the rule engine. Broader `.expect`-corpus regression
   (whole-file conversion) depends on the DDL path (M6) and is revisited in M11.
 
-### M6 — Schema migration + DDL model ⬜
+### M6 — Schema migration + DDL model 🟦 (M6a done, M6b open)
 - **Java sources:** `migrate/schema/**` — `SchemaMigrationJob`, `meta/*`,
   `ddl/*` (CreateTableDDL 570, etc.); plus `SQLConverter.doParse` /
   `doNativeConversion` and `SQLExecutor` (deferred from M5).
+- **M6a ✅ (pure logic, no live DB):** 9 `DDLObj` subclasses (`convert()` the one
+  render contract) + `SQLConverter.do_parse` dispatch + `do_native_conversion`
+  (3 rounds: parse → CommentColumn name fixes + distribution-key injection →
+  convert). Deliberate deviations from Java, all tested: a V25 `default_namespace.`
+  pre-pass that normalizes three/four-part names to two-part (auto-detected, so
+  pre-V25 dumps are untouched); drop inline `PRIMARY KEY ... DISABLED`; keep
+  `DISTRIBUTED BY` (SynxDB 4.5 `version()` is not Enterprise → not v4x); and a
+  **deterministic** distribution-key rule (prefer the SEGMENTED `_super`
+  projection, else the first SEGMENTED; an UNSEGMENTED projection never nulls a
+  found key) replacing the Java traversal-order dependence. Tests: `tests/
+  test_ddl_objects.py` (19), `tests/test_create_table_ddl.py` (11),
+  `tests/test_native_conversion.py` (12) against the real V25 EXPORT_OBJECTS
+  fixture `tests/fixtures/vertica_export/rep_schema_v25.sql`.
+- **M6b ⬜ (needs live DB):** `SchemaMigrationJob` orchestration + `SQLExecutor`
+  execute-only primitives + online mode (pull V25 DDL → convert → build on SynxDB,
+  schema `v2s_m6`). Also defer to M6b the config-layer work: `partition_rule`
+  entries for representative tables, and Vertica-specific datatype map entries
+  (long varchar / varbinary / uuid / interval / geometry …) verified on the live
+  target. `SQLExecutor.getTableMeta` / `isPartitionTable` / `findLastN*` stay in M7.
 - **Acceptance:** Vertica DDL → SynxDB DDL output matches the Java tool on the
-  schema test scripts.
+  schema test scripts (M6a: unit); live V25→SynxDB build succeeds with correct
+  distribution key / partition / types (M6b: e2e).
 
 ### M7 — Data migration ⬜ (largest module)
 - **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/*`; plus
@@ -321,3 +343,22 @@ re-done as a thin FastAPI/Flask service as a separate track.
   table + risk register + progress log); resolved to keep both M4 ✅ and M5 ✅.
   After the rebase the combined unit suite is **117 passed** (98 M4-inclusive +
   19 M5).
+- **2026-12-09** — M6a done (`feat/m6a-ddl-model`, pure logic, no live DB). Ported
+  the DDL object model (9 `DDLObj` subclasses; `convert()` is the one render
+  contract) + `SQLConverter.do_parse` + `do_native_conversion`. Three deliberate,
+  tested deviations from the Java original: (1) a **V25 namespace pre-pass** —
+  EXPORT_OBJECTS on Vertica 25 prints three-part `default_namespace.<schema>.
+  <table>` (four-part for COMMENT ON COLUMN); it is auto-detected from the dump and
+  stripped to two-part, and is a no-op on a pre-V25 two-part dump, so the Java-era
+  regexes still apply; (2) drop inline `PRIMARY KEY … DISABLED` (Java left it,
+  which fails on the target) and keep `DISTRIBUTED BY` on SynxDB 4.5 (its
+  `version()` has no "Enterprise" → not v4x); (3) a **deterministic** distribution
+  key: the SEGMENTED `_super` projection wins, else the first SEGMENTED projection,
+  and an UNSEGMENTED projection never nulls a found key — the Java version let the
+  last projection in traversal order win, so an UNSEGMENTED projection emitted after
+  the super one would silently drop the key (M6 design §8.4). Verified against a
+  real V25 EXPORT_OBJECTS fixture (built on the live 25.3 cluster, schema `v2s_m6`)
+  plus focused unit tests; suite **159 passed** (+42 M6a: 19 DDL objects, 11
+  CreateTable, 12 native-conversion). Deferred to M6b: orchestration, execute-only
+  `SQLExecutor`, online e2e, and the config-layer `partition_rule` / Vertica-type
+  map entries (only validated against a live target there).
