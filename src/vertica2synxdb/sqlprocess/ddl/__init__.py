@@ -15,6 +15,15 @@ so stripping the namespace prefix is a V25-specific pre-pass handled in
 from .ddl_obj import DDLObj
 from .raw_ddl import RawDDL
 from .comment_table_ddl import CommentTableDDL
+from .comment_column_ddl import CommentColumnDDL
 from .alter_table_ddl import AlterTableDDL
+from .create_projection_ddl import CreateProjectionDDL
 
-__all__ = ["DDLObj", "RawDDL", "CommentTableDDL", "AlterTableDDL"]
+__all__ = [
+    "DDLObj",
+    "RawDDL",
+    "CommentTableDDL",
+    "CommentColumnDDL",
+    "AlterTableDDL",
+    "CreateProjectionDDL",
+]
