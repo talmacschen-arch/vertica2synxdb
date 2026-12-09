@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 6 / 12 milestones done (M0, M1, M2, M3, M4, M5).**
+**Overall progress: 6 / 12 merged (M0–M5); M6 code complete (M6a PR #7 + M6b, live e2e passed, awaiting merge).**
 
 ---
 
@@ -27,9 +27,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
 | M4 | connection + system db | ✅ | 2026-12-09 | PR #6 (merged) |
 | M5 | SQL process — config/regex rewrite engine (94 rules) | ✅ | 2026-12-08 | PR #5 |
-| M6 | schema migration + DDL model | 🟦 | — | M6a done, M6b open |
-| &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | `feat/m6a-ddl-model` (local, unpushed) |
-| &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ⬜ | — | — |
+| M6 | schema migration + DDL model | ✅ | 2026-12-09 | code complete (PRs open) |
+| &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | PR #7 |
+| &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | `feat/m6b-schema-migration` (live e2e passed) |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
 | M8 | data comparison | ⬜ | — | — |
 | M9 | application (python) migration | ⬜ | — | — |
@@ -195,7 +195,7 @@ real Vertica/SynxDB is required before marking it done.
 - **Acceptance:** met for the rule engine. Broader `.expect`-corpus regression
   (whole-file conversion) depends on the DDL path (M6) and is revisited in M11.
 
-### M6 — Schema migration + DDL model 🟦 (M6a done, M6b open)
+### M6 — Schema migration + DDL model ✅ (M6a + M6b done; live e2e passed)
 - **Java sources:** `migrate/schema/**` — `SchemaMigrationJob`, `meta/*`,
   `ddl/*` (CreateTableDDL 570, etc.); plus `SQLConverter.doParse` /
   `doNativeConversion` and `SQLExecutor` (deferred from M5).
@@ -212,15 +212,26 @@ real Vertica/SynxDB is required before marking it done.
   test_ddl_objects.py` (19), `tests/test_create_table_ddl.py` (11),
   `tests/test_native_conversion.py` (12) against the real V25 EXPORT_OBJECTS
   fixture `tests/fixtures/vertica_export/rep_schema_v25.sql`.
-- **M6b ⬜ (needs live DB):** `SchemaMigrationJob` orchestration + `SQLExecutor`
-  execute-only primitives + online mode (pull V25 DDL → convert → build on SynxDB,
-  schema `v2s_m6`). Also defer to M6b the config-layer work: `partition_rule`
-  entries for representative tables, and Vertica-specific datatype map entries
-  (long varchar / varbinary / uuid / interval / geometry …) verified on the live
-  target. `SQLExecutor.getTableMeta` / `isPartitionTable` / `findLastN*` stay in M7.
-- **Acceptance:** Vertica DDL → SynxDB DDL output matches the Java tool on the
-  schema test scripts (M6a: unit); live V25→SynxDB build succeeds with correct
-  distribution key / partition / types (M6b: e2e).
+- **M6b ✅ (live DB):** `sqlprocess/executor.py` = `SQLExecutor` execute-only
+  primitives (`execute` / `execute_new` / `execute_others` / `execute_sqls` /
+  `get_row_count`; `getTableMeta` / `isPartitionTable` / `findLastN*` stay in M7).
+  `migrate/schema/schema_migration_job.py` = `SchemaMigrationJob` (extract →
+  convert → execute; online + offline). Config-layer work also done: the
+  Vertica→SynxDB datatype map (`config/vertica25_datatype_map.json`) with target
+  types **verified against live SynxDB 4.5** (long varchar→text, (long) varbinary→
+  bytea, geometry(N)/geography(N)→geometry/geography (strip the Vertica modifier;
+  PostGIS present), and int→bigint; uuid/interval/timestamptz/bytea native), plus
+  a `partition_rule` for the partitioned representative table. Deliberate deviation:
+  `execute_sqls` skips blank/comment-only blocks (a real driver raises on them;
+  Java relied on the file round-trip not producing one). Tests: `test_executor.py`
+  (9, vs in-memory sqlite), `test_schema_migration_job.py` (5, offline + online
+  wiring with fake connections).
+- **Acceptance met:** Vertica DDL → SynxDB DDL output matches the Java tool on the
+  schema test scripts (M6a: unit); **live V25→SynxDB build passed** (M6b e2e,
+  `tests/live_smoke_m6b.py`, 2026-12-09): the whole `v2s_m6` schema migrated online
+  — 3 tables + 4 list-partition children created, distribution keys match the
+  SEGMENTED super projections, rep_sales list-partitioned, every proprietary type
+  mapped, table/column comments preserved.
 
 ### M7 — Data migration ⬜ (largest module)
 - **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/*`; plus
@@ -362,3 +373,21 @@ re-done as a thin FastAPI/Flask service as a separate track.
   CreateTable, 12 native-conversion). Deferred to M6b: orchestration, execute-only
   `SQLExecutor`, online e2e, and the config-layer `partition_rule` / Vertica-type
   map entries (only validated against a live target there).
+- **2026-12-09** — M6b done (`feat/m6b-schema-migration`, live DB). Ported
+  `SQLExecutor`'s execute-only primitives (`sqlprocess/executor.py`) and
+  `SchemaMigrationJob` (`migrate/schema/schema_migration_job.py`): online mode
+  pulls each include-table via `SELECT EXPORT_OBJECTS('', '<name>')`, converts
+  (native → table-map → schema-map → function), and executes on the target;
+  offline mode converts pre-existing files. Settled the config layer against the
+  LIVE SynxDB 4.5: probed every type, then wrote `config/vertica25_datatype_map.json`
+  — long varchar→text, (long) varbinary→bytea, geometry(N)/geography(N)→
+  geometry/geography (PostGIS present, only the Vertica size modifier is rejected),
+  int→bigint; uuid/interval/timestamptz/bytea are native. Deliberate deviation:
+  `execute_sqls` skips blank/comment-only blocks (the converter emits '' for
+  dropped objects and RawDDL passes comments through; a driver raises "can't
+  execute an empty query" on either — a live probe surfaced exactly this on the
+  fixture's '--' banner). Unit suite **172 passed** (+14: executor 9, job 5). The
+  acceptance oracle `tests/live_smoke_m6b.py` ran the whole `v2s_m6` schema online
+  (V25 10.14.6.202 → SynxDB 192.168.195.236) and all checks passed: 3 tables + 4
+  list-partition children, distribution keys = the SEGMENTED super projections,
+  rep_sales list-partitioned, proprietary types mapped, comments preserved.
