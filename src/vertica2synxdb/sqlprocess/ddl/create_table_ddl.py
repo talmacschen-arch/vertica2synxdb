@@ -32,6 +32,7 @@ constraints — so the DISABLED/ENABLED keyword never reaches the target.
 import re
 
 from .ddl_obj import DDLObj
+from ._regex_util import sub_first
 from ...utility import string_utility, check_utility, log_utility
 from ..converter import (
     do_datatype_conversion,
@@ -54,11 +55,6 @@ _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _DISTRIBUTED_REPLICATED = re.compile(r"DISTRIBUTED\s+REPLICATED", re.IGNORECASE)
 _DISTRIBUTED_RANDOMLY = re.compile(r"DISTRIBUTED\s+RANDOMLY", re.IGNORECASE)
 _AS_SELECT = re.compile(r"as\s+select")  # case-sensitive, matching the Java
-
-
-def _sub_first(pattern, repl, s):
-    """replaceFirst with a literal replacement (no group/backslash interpretation)."""
-    return pattern.sub(lambda _m: repl, s, count=1)
 
 
 class CreateTableDDL(DDLObj):
@@ -91,7 +87,7 @@ class CreateTableDDL(DDLObj):
         origin_stmt = self.stmt
 
         converted = origin_stmt.strip().replace(";", "")
-        converted = _sub_first(_EXCLUDE_PRIV, "", converted)
+        converted = sub_first(_EXCLUDE_PRIV, "", converted)
 
         # M6 decision 2: drop inline PK/UNIQUE constraints (and their DISABLED).
         converted = _INLINE_CONSTRAINT.sub("", converted)
@@ -129,14 +125,14 @@ class CreateTableDDL(DDLObj):
                     "partition column [%s], original stmt [%s]\n",
                     self.schema_table_name, partition_by, origin_stmt)
             else:
-                converted_new = _sub_first(_PARTITION_BY_CLAUSE, partition_clause, converted)
+                converted_new = sub_first(_PARTITION_BY_CLAUSE, partition_clause, converted)
                 if converted_new == converted:
                     # source had no partition; append if the user asked for one
                     if string_utility.is_not_empty_string(table_partition_column):
                         converted_new = converted + "\n" + partition_clause
                 converted = converted_new
         else:
-            converted = _sub_first(_PARTITION_BY_CLAUSE, "", converted)
+            converted = sub_first(_PARTITION_BY_CLAUSE, "", converted)
 
         # distribution clause
         if segmented_by is not None:
@@ -152,7 +148,7 @@ class CreateTableDDL(DDLObj):
                     dist_clause = " DISTRIBUTED BY (" + segmented_by + ")"
 
             if string_utility.is_not_empty_string(partition_by):
-                converted = _sub_first(
+                converted = sub_first(
                     _PARTITION_BY, dist_clause + "\n" + "PARTITION BY", converted)
             else:
                 converted += dist_clause
@@ -176,13 +172,13 @@ class CreateTableDDL(DDLObj):
         comp_ts = (ctx.get_compression_clause() or "") + (ctx.get_tablespace_clause() or "")
         if string_utility.is_not_empty_string(comp_ts):
             if _DISTRIBUTED_BY.search(converted):
-                converted = _sub_first(_DISTRIBUTED_BY, comp_ts + "\n" + "DISTRIBUTED BY", converted)
+                converted = sub_first(_DISTRIBUTED_BY, comp_ts + "\n" + "DISTRIBUTED BY", converted)
             elif _DISTRIBUTED_REPLICATED.search(converted):
-                converted = _sub_first(_DISTRIBUTED_REPLICATED, comp_ts + "\n" + "DISTRIBUTED REPLICATED", converted)
+                converted = sub_first(_DISTRIBUTED_REPLICATED, comp_ts + "\n" + "DISTRIBUTED REPLICATED", converted)
             elif _DISTRIBUTED_RANDOMLY.search(converted):
-                converted = _sub_first(_DISTRIBUTED_RANDOMLY, comp_ts + "\n" + "DISTRIBUTED RANDOMLY", converted)
+                converted = sub_first(_DISTRIBUTED_RANDOMLY, comp_ts + "\n" + "DISTRIBUTED RANDOMLY", converted)
             elif _PARTITION_BY.search(converted):
-                converted = _sub_first(_PARTITION_BY, comp_ts + "\n" + "PARTITION BY", converted)
+                converted = sub_first(_PARTITION_BY, comp_ts + "\n" + "PARTITION BY", converted)
             else:
                 converted += "\n" + comp_ts
 

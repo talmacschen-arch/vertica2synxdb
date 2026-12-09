@@ -19,6 +19,9 @@ from .comment_column_ddl import CommentColumnDDL
 from .alter_table_ddl import AlterTableDDL
 from .create_projection_ddl import CreateProjectionDDL
 from .create_table_ddl import CreateTableDDL
+from .create_temporary_table_ddl import CreateTemporaryTableDDL
+from .create_function_ddl import CreateFunctionDDL
+from .ksafe_ddl import KSafeDDL
 
 __all__ = [
     "DDLObj",
@@ -28,4 +31,7 @@ __all__ = [
     "AlterTableDDL",
     "CreateProjectionDDL",
     "CreateTableDDL",
+    "CreateTemporaryTableDDL",
+    "CreateFunctionDDL",
+    "KSafeDDL",
 ]

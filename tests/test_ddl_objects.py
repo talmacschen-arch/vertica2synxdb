@@ -14,7 +14,19 @@ from vertica2synxdb.sqlprocess.ddl import (
     CommentColumnDDL,
     AlterTableDDL,
     CreateProjectionDDL,
+    CreateTemporaryTableDDL,
+    CreateFunctionDDL,
+    KSafeDDL,
 )
+
+_TEMP_TABLE = """CREATE local temporary table t_tmp
+(
+ c1 varchar(8),
+ c2 varchar(10)
+)
+ON COMMIT PRESERVE ROWS
+ORDER BY c1
+SEGMENTED BY hash(c1) ALL NODES"""
 
 # A two-part (namespace-stripped) SEGMENTED super projection, as it looks after
 # do_native_conversion's V25 namespace pre-pass. hash() lists table.col columns.
@@ -158,3 +170,48 @@ def test_comment_column_remaps_via_desuffixed_table_name():
     d.parse('COMMENT ON COLUMN v2s_m6.rep_sales_super."amount" IS \'金额\';')
     d.table_name = "rep_sales"
     assert d.convert() == 'COMMENT ON COLUMN v2s_m6.rep_sales."amount" IS \'金额\';'
+
+
+# --- KSafeDDL / CreateFunctionDDL (dropped) ------------------------------------
+
+def test_ksafe_dropped():
+    d = KSafeDDL(_ctx())
+    d.parse("SELECT MARK_DESIGN_KSAFE(1);")
+    assert d.convert() == ""
+
+
+def test_create_function_dropped():
+    d = CreateFunctionDDL(_ctx())
+    d.parse("CREATE FUNCTION public.f(x int) RETURN boolean AS BEGIN RETURN true; END;")
+    assert d.convert() == ""
+
+
+# --- CreateTemporaryTableDDL ---------------------------------------------------
+
+def test_temp_table_parse():
+    d = CreateTemporaryTableDDL(_ctx())
+    d.parse(_TEMP_TABLE)
+    assert d.schema_table_name == "t_tmp"
+    assert d.segmented_by == "c1"
+
+
+def test_temp_table_convert_order_by_removed_segmented_to_distributed():
+    d = CreateTemporaryTableDDL(_ctx())
+    d.parse(_TEMP_TABLE)
+    out = d.convert()
+    assert "DISTRIBUTED BY (c1)" in out
+    assert "ORDER BY" not in out
+    assert "SEGMENTED BY" not in out
+    assert "ON COMMIT PRESERVE ROWS" in out  # preserved
+    # temp-table result is not ';'-terminated (unlike CreateTableDDL)
+    assert not out.rstrip().endswith(";")
+
+
+def test_temp_table_v4x_randomly():
+    ctx = _ctx()
+    ctx.v4x = True
+    d = CreateTemporaryTableDDL(ctx)
+    d.parse(_TEMP_TABLE)
+    out = d.convert()
+    assert "DISTRIBUTED RANDOMLY" in out
+    assert "DISTRIBUTED BY" not in out
