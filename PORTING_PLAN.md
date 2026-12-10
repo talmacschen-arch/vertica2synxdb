@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 6 / 12 merged (M0–M5); M6 code complete (M6a PR #7 + M6b, live e2e passed, awaiting merge).**
+**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a (data-dependency layer) done, live smoke passed, awaiting merge.**
 
 ---
 
@@ -27,10 +27,13 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M3b | CmdLineArgs (CLI + JSON config load) | ✅ | 2026-12-08 | PR #2 |
 | M4 | connection + system db | ✅ | 2026-12-09 | PR #6 (merged) |
 | M5 | SQL process — config/regex rewrite engine (94 rules) | ✅ | 2026-12-08 | PR #5 |
-| M6 | schema migration + DDL model | ✅ | 2026-12-09 | code complete (PRs open) |
+| M6 | schema migration + DDL model | ✅ | 2026-12-09 | PR #7 + PR #9 (merged) |
 | &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | PR #7 |
-| &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | `feat/m6b-schema-migration` (live e2e passed) |
-| M7 | data migration + gpfdist/vsql/COPY/HDFS | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | PR #9 (merged) |
+| M7 | data migration + gpfdist/vsql/COPY/HDFS | 🔵 | — | — |
+| &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ | 2026-12-10 | `feat/m7a-data-deps` (live smoke passed) |
+| &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ⬜ | — | — |
 | M8 | data comparison | ⬜ | — | — |
 | M9 | application (python) migration | ⬜ | — | — |
 | M10 | remaining jobs + entrypoint | ⬜ | — | — |
@@ -233,13 +236,56 @@ real Vertica/SynxDB is required before marking it done.
   SEGMENTED super projections, rep_sales list-partitioned, every proprietary type
   mapped, table/column comments preserved.
 
-### M7 — Data migration ⬜ (largest module)
-- **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/*`; plus
-  `SQLConverter.getTableNames` / `getVarDef` (table-name extraction, deferred from M5).
-- **Scope:** external-table + `gpfdist`, `COPY FROM`, and HDFS paths; parallel
-  split via thread pool; `select-vsql` extraction path.
-- **Acceptance:** all three load paths run against live DBs; row counts match;
-  parallel-split behaviour matches Java.
+### M7 — Data migration 🔵 (largest module; split M7a/M7b/M7c)
+- **Java sources:** `migrate/data/DataMigrationJob` (2140), `perf/{PerfStats,PerfStatsHdfs}`,
+  `migrate/schema/meta/{TableMeta,ColumnMeta}`, and the `SQLExecutor` metadata/partition
+  helpers. (Correction to the earlier note: `SQLConverter.getTableNames` / `getVarDef`
+  are **not** DataMigrationJob dependencies — their only caller is
+  `ApplicationPythonMigrationJob`, so they move to **M9**, not M7.)
+- **Scope split** (HDFS is port-only — this box has no Hadoop; see M7c):
+  - **M7a — data-dependency layer ✅ (2026-12-10, `feat/m7a-data-deps`).** Ported
+    `TableMeta`/`ColumnMeta` (migrate/schema/meta), `PerfStats`/`PerfStatsHdfs`
+    (perf), and the `SQLExecutor` helpers the data path needs: `get_table_meta`
+    (reads source column metadata from DB-API `cursor.description`),
+    `get_escape_col_query_str` (string-column backslash/newline escaping, exact Java
+    SQL text), `is_partition_table` / `get_partition_column_name` (target partition
+    probes). Added the five JobContext getters these consume (`is_v4x`,
+    `is_do_replace_0x00/01`, `get_replace_0x00to/01to`); the rest of the
+    data-migration fields were already loaded in M3b and get their getters in M7b
+    alongside the logic that uses them.
+    - **Type classification:** Java classified columns with `java.sql.Types` ints;
+      DB-API gives only the driver `type_code`. For the source Vertica that is the
+      catalog type OID — verified live on the 25.3 cluster (char/varchar/long varchar
+      = OID 8/9/115 → string; int/float/numeric = 6/7/16 → number; the rest neither).
+    - **Deliberate deviation from Java `isV4X()` for the partition catalog:** Java
+      picked the partition query with `ctx.isV4X()` (version string contains
+      "Cloudberry" AND "Enterprise"). That heuristic was written for HashData
+      *Enterprise* and is wrong for Apache Cloudberry 2.5.5 / SynxDB 4.5 (version is
+      "Cloudberry" + "Lightning", so isV4X=False) — which uses PG14-native
+      partitioning and has **removed** `pg_partition`; the legacy query errors there
+      (confirmed live). So `is_partition_table`/`get_partition_column_name` now
+      **probe** `_target_uses_legacy_partition_catalog` (is `pg_partition` present?)
+      instead of reading `is_v4x`: present → legacy GP path, absent → native
+      (`relkind='p'` / `pg_partitioned_table`). This fixes Java's behaviour on the
+      target without touching the DDL use of `v4x` (there `v4x=False` correctly keeps
+      `DISTRIBUTED BY (key)` — a live-verified choice in M6b — whereas the partition
+      catalog needs the native path; the single Java flag could not serve both).
+    - **Tests:** unit **+40** (table_meta 19, executor_meta 13, perf_stats 8), suite
+      **212 passed**; acceptance oracle `tests/live_smoke_m7a.py` passed against live
+      V25 (get_table_meta + OID classification) and live SynxDB 4.5 (native partition
+      probes, `pg_partition` confirmed absent).
+  - **M7b — core data path ⬜.** `DataMigrationJob.doIt` (online; multi-table,
+    stat-column, data-split thread pool → `concurrent.futures`) + `migrate_one_split`
+    select-fetch/together branch (streaming read, batch write, escape/0x00/0x01) +
+    `loadTableData` with the gpfdist external-table path **and** the `COPY FROM` path
+    (psycopg2 `copy_expert`) + `cleanBeforeLoadTableData` / `adjustSeperator` /
+    `doWorkAround` / `writeDataMigratinFinalResultMessage` / `startGpfDists`. Live e2e:
+    real V25 → SynxDB 4.5 row-exact copy.
+  - **M7c — remaining paths ⬜.** `select-vsql` subprocess path (vsql on this box) +
+    HDFS `EXPORT TO PARQUET` + gphdfs external table (**port-only, not live-tested** —
+    no Hadoop here, hooks left and clearly marked) + offline mode.
+- **Acceptance:** each ported load path runs against live DBs (HDFS excepted); row
+  counts match; parallel-split behaviour matches Java.
 
 ### M8 — Data comparison ⬜
 - **Java sources:** `migrate/compare/DataComparisonJob`.
@@ -391,3 +437,22 @@ re-done as a thin FastAPI/Flask service as a separate track.
   (V25 10.14.6.202 → SynxDB 192.168.195.236) and all checks passed: 3 tables + 4
   list-partition children, distribution keys = the SEGMENTED super projections,
   rep_sales list-partitioned, proprietary types mapped, comments preserved.
+- **2026-12-10** — M6a (PR #7) and M6b (PR #9) both merged to `main`. M7 started;
+  split into M7a/M7b/M7c (user chose: three-way, HDFS port-only, each its own PR).
+- **2026-12-10** — M7a done (`feat/m7a-data-deps`, data-dependency layer). Ported
+  `TableMeta`/`ColumnMeta`, `PerfStats`/`PerfStatsHdfs`, and the `SQLExecutor` data
+  helpers (`get_table_meta`, `get_escape_col_query_str`, `is_partition_table`,
+  `get_partition_column_name`) + 5 JobContext getters. Two things a live DB settled:
+  (1) the class-of-type test is reimplemented against Vertica catalog OIDs (DB-API
+  `type_code`), not `java.sql.Types`, verified on live 25.3; (2) a deliberate
+  deviation from Java's `isV4X()` for the partition catalog — Java's
+  Cloudberry+Enterprise heuristic is wrong for Apache Cloudberry 2.5.5 / SynxDB 4.5
+  (it says Cloudberry+Lightning → isV4X=False) which uses PG14-native partitioning
+  and has removed `pg_partition`; so the probes now detect the catalog shape
+  (`_target_uses_legacy_partition_catalog`) instead of reading `is_v4x`, which keeps
+  the DDL `v4x=False` (DISTRIBUTED BY) correct while taking the native partition path.
+  Also corrected the plan: `SQLConverter.getTableNames`/`getVarDef` belong to M9
+  (only `ApplicationPythonMigrationJob` calls them), not M7. Unit suite **212 passed**
+  (+40). Acceptance oracle `tests/live_smoke_m7a.py` passed against live V25
+  (metadata + OID classification) and live SynxDB 4.5 (native partition probes,
+  `pg_partition` confirmed absent).
