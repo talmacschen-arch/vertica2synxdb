@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a merged (PR #10); M7b (core online data path) done, live e2e passed, awaiting merge.**
+**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a merged (PR #10), M7b merged (PR #11); M7c (select-vsql + hdfs port-only + offline) code done, 232 passed, awaiting push/PR.**
 
 ---
 
@@ -32,8 +32,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | PR #9 (merged) |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | 🔵 | — | — |
 | &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ merged | 2026-12-10 | PR #10 |
-| &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ | 2026-12-10 | `feat/m7b-data-core` (live e2e passed — BOTH COPY FROM + gpfdist) |
-| &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ merged | 2026-12-10 | PR #11 |
+| &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ | 2026-12-10 | `feat/m7c-data-remaining` (vsql live-tested; hdfs port-only; 232 passed) |
 | M8 | data comparison | ⬜ | — | — |
 | M9 | application (python) migration | ⬜ | — | — |
 | M10 | remaining jobs + entrypoint | ⬜ | — | — |
@@ -293,9 +293,18 @@ real Vertica/SynxDB is required before marking it done.
     triple slash tolerated by gpfdist.) 17 new unit tests
     (escape, batch-loop wiring, COPY SQL text, clean modes, adjust-separator, gpfdist
     start, M7c boundaries fail loudly). Suite 229 passed.
-  - **M7c — remaining paths ⬜.** `select-vsql` subprocess path (vsql on this box) +
-    HDFS `EXPORT TO PARQUET` + gphdfs external table (**port-only, not live-tested** —
-    no Hadoop here, hooks left and clearly marked) + offline mode.
+  - **M7c — remaining paths ✅ (2026-12-10, `feat/m7c-data-remaining`).** `select-vsql`
+    read path (migrate_one_split runs the `vsql` CLI as a subprocess that writes one
+    file; escaping is done IN SQL via `get_escape_col_query_str`, not in Python; NULL via
+    `-P null='\N'`; license-only stderr tolerated) → load via COPY FROM/gpfdist. HDFS
+    `EXPORT TO PARQUET` on src + gphdfs PARQUET external table on dst (no gpfdist started
+    for this way; no-leading-slash path) + `generate_hdfs_data_delete_cmd` — **PORT-ONLY,
+    not live-tested** (no Hadoop here). Offline mode in `do_it` (single table; count local
+    file lines; clean; load pre-exported files; multi-table rejected). context +8 getters
+    (hdfs_*, source_user/source_pwd). 6 new wiring tests replaced the 3 "not implemented"
+    stubs; suite **232 passed**. vsql path live-tested V25→SynxDB 4.5 (`live_smoke_m7c.py`,
+    boundary round-trip via SQL escaping) — note vsql connects slowly to the K8s source, so
+    the live run is long-running.
 - **Acceptance:** each ported load path runs against live DBs (HDFS excepted); row
   counts match; parallel-split behaviour matches Java.
 
@@ -490,3 +499,11 @@ re-done as a thin FastAPI/Flask service as a separate track.
   the derived log dir `folder_root/subdir/log_folder/gpfdist` didn't exist — app-startup
   concern, created in the smoke; no code change. The faithful `gpfdist://IP:PORT///*`
   URL with empty separate-gpfdist path segments is tolerated by gpfdist.)
+- **2026-12-10** — M7b merged (PR #11). M7c done (`feat/m7c-data-remaining`): the
+  remaining `DataMigrationJob` paths — `select-vsql` (vsql subprocess, escaping in SQL,
+  one file, license-tolerant), `hdfs` (EXPORT TO PARQUET + gphdfs external table,
+  **port-only, no Hadoop here**), and offline mode (load pre-exported local files). +8
+  ctx getters. 6 new wiring tests replaced the 3 "not implemented" stubs; suite **232
+  passed**. vsql path live-tested V25→SynxDB 4.5 (`tests/live_smoke_m7c.py`); vsql
+  connects slowly to the K8s source so the live run is long. With M7a/M7b/M7c, M7 is
+  complete; next is M8 (data comparison).
