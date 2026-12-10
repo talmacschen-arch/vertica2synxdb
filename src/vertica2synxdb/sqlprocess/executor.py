@@ -1,9 +1,12 @@
 """SQL execution primitives, ported from migrate/sqlprocess/SQLExecutor.java.
 
-M6 ports only the *execute* primitives — ``execute`` / ``execute_new`` /
-``execute_others`` / ``execute_sqls`` / ``get_row_count``. The data-migration
-helpers (``getTableMeta``, ``isPartitionTable``, ``getPartitionColumnName``,
-``findLastN*``, ``getEscapeColQueryStr``) are M7 and are not ported here.
+M6 ported the *execute* primitives — ``execute`` / ``execute_new`` /
+``execute_others`` / ``execute_sqls`` / ``get_row_count``. M7a adds the
+data-migration helpers it needs: ``get_table_meta`` (read source column metadata
+from a DB-API ``cursor.description``), ``get_escape_col_query_str`` (string-column
+backslash/newline escaping for the vsql extraction path), ``is_partition_table``
+and ``get_partition_column_name`` (target partition probes). The compare-only
+``findLastN*`` / ``is_number_class_type`` helpers stay deferred to M8.
 
 JDBC → DB-API mapping (behaviour kept identical):
   - ``stmt.executeLargeUpdate(sql)`` → ``cur.execute(sql)``; return ``cur.rowcount``
@@ -31,6 +34,7 @@ from typing import List
 from ..context import JobContext
 from .. import connection
 from ..utility import log_utility, string_utility
+from ..migrate.schema.meta.table_meta import ColumnMeta, TableMeta
 
 
 def _execute_origin(ctx: JobContext, location: str, conn, sql: str) -> int:
@@ -117,3 +121,177 @@ def execute_sqls(ctx: JobContext, location: str, sqls: List[str]) -> int:
             continue
         result = _execute_origin(ctx, location, conn, sql)
     return result
+
+
+def get_table_meta(conn, table_name: str) -> TableMeta:
+    """Read a table's column metadata from the source (Java ``getTableMeta``).
+
+    Runs ``select * from <table> where 1=2`` and reads ``cursor.description``:
+    each entry gives (name, type_code, ..., null_ok). ``type_code`` is the driver's
+    type OID (for the source Vertica, the catalog type OID — see ColumnMeta). The
+    Java version used JDBC ``ResultSetMetaData.getColumnTypeName`` for a type-name
+    string; DB-API exposes no such name, so ``col_db_type_name`` is left None (the
+    class-of-type tests use the OID instead).
+    """
+    meta_sql = "select * from %s where 1=2; " % table_name
+    log_utility.print_run_info_f("getTableMeta, execute sql [%s] \n", meta_sql)
+
+    table_meta = TableMeta(table_name)
+
+    cur = conn.cursor()
+    try:
+        cur.execute(meta_sql)
+        for d in cur.description:
+            col_name = d[0]
+            col_sql_type = d[1]          # DB-API type_code (Vertica catalog OID)
+            null_ok = d[6] if len(d) > 6 else None
+            table_meta.add_col_meta(ColumnMeta(col_name, col_sql_type, None, null_ok))
+    finally:
+        cur.close()
+
+    return table_meta
+
+
+def get_escape_col_query_str(ctx: JobContext, table_meta: TableMeta) -> str:
+    """Build the SELECT column list with string columns backslash/newline-escaped.
+
+    Ported from Java ``getEscapeColQueryStr``. Only string-class columns are wrapped
+    (numbers/dates/binary cannot carry ``\\`` or newlines that would corrupt the
+    delimited output); non-string columns pass through bare. Used by the vsql
+    extraction path (M7c) where the DB, not the tool, writes the file.
+
+    The wrapping SQL text is identical to the Java original — Java and Python share
+    the same ``\\\\`` / ``\\n`` string-literal escaping — so the emitted SQL is, e.g.
+    ``replace(replace(col, '\\', '\\\\'), E'\\n', E'\\\\n')``.
+    """
+    do_replace_0x00 = ctx.is_do_replace_0x00()
+    replace_0x00to = ctx.get_replace_0x00to()
+    do_replace_0x01 = ctx.is_do_replace_0x01()
+    replace_0x01to = ctx.get_replace_0x01to()
+
+    cols_meta = table_meta.get_cols_meta()
+
+    col_name_list = ""
+    for i, col_meta in enumerate(cols_meta):
+        col_name = col_meta.get_col_name()
+        if col_meta.is_string_class_type():
+            col_name = "replace(replace(%s, '\\', '\\\\\\\\'), E'\\n', E'\\\\\\\\n')" % col_name
+            if do_replace_0x00:
+                col_name = "replace(%s, CHR(0), '%s')" % (col_name, replace_0x00to)
+            if do_replace_0x01:
+                col_name = "replace(%s, CHR(1), '%s')" % (col_name, replace_0x01to)
+        if i == 0:
+            col_name_list = col_name
+        else:
+            col_name_list += ", " + col_name
+
+    log_utility.print_run_info_f(
+        "getEscapeColQueryStr(), table [%s], colNameList [%s]\n",
+        table_meta.get_schema_table_name(), col_name_list)
+    return col_name_list
+
+
+def _split_schema_table(table_name: str):
+    """Split ``schema.table`` or bare ``table`` (Java ``tableName.split("\\.")``)."""
+    parts = table_name.split(".")
+    if len(parts) not in (1, 2):
+        raise ValueError("invalid tableName: " + table_name)
+    return parts
+
+
+def _target_uses_legacy_partition_catalog(ctx: JobContext) -> bool:
+    """True iff the target has the legacy GP ``pg_partition`` catalog.
+
+    Deliberate deviation from Java, which selected the partition-catalog query with
+    ``ctx.isV4X()`` (version string contains "Cloudberry" AND "Enterprise"). That
+    test was written for the HashData *Enterprise* line and is wrong for Apache
+    Cloudberry 2.x / SynxDB 4.x (version says "Cloudberry" + "Lightning", so isV4X
+    is False), which nonetheless uses PG14-native partitioning and has **removed**
+    ``pg_partition`` — the legacy query errors there with ``relation "pg_partition"
+    does not exist`` (confirmed on the live SynxDB 4.5 target). The catalog's shape
+    is a deterministic fact, so we probe it directly instead of inferring it from a
+    product-name heuristic: ``pg_partition`` present -> legacy GP (GP6/old HashData),
+    absent -> native (relkind='p' / pg_partitioned_table). This leaves the DDL use of
+    ``is_v4x`` untouched (there v4x=False correctly keeps DISTRIBUTED BY) and keeps
+    behaviour identical on a true legacy-GP target.
+    """
+    conn = connection.get_connection(ctx, "dst")
+    cur = conn.cursor()
+    try:
+        cur.execute("select count(*) from pg_class where relname='pg_partition'")
+        row = cur.fetchone()
+        return row is not None and int(row[0]) >= 1
+    finally:
+        cur.close()
+
+
+def is_partition_table(ctx: JobContext, table_name: str) -> bool:
+    """True if the target table is partitioned (Java ``isPartitionTable``).
+
+    Native targets use ``pg_class.relkind='p'``; legacy GP uses
+    ``pg_partition.parrelid`` — chosen by probing the catalog (see
+    ``_target_uses_legacy_partition_catalog``). Always probes the ``dst`` connection.
+    """
+    parts = _split_schema_table(table_name)
+    if len(parts) == 2:
+        schema_pred = "n.nspname='%s'" % parts[0].lower()
+        rel = parts[1].lower()
+    else:
+        schema_pred = "n.nspname=current_schema()"
+        rel = parts[0].lower()
+
+    if _target_uses_legacy_partition_catalog(ctx):
+        sql = ("select count(*) from pg_namespace n, pg_class c, pg_partition p "
+               "where %s and c.relname='%s' and c.relnamespace = n.oid and p.parrelid = c.oid"
+               % (schema_pred, rel))
+    else:
+        sql = ("select count(*) from pg_namespace n, pg_class c "
+               "where %s and c.relname='%s' and c.relnamespace = n.oid and c.relkind='p' "
+               % (schema_pred, rel))
+
+    conn = connection.get_connection(ctx, "dst")
+    cur = conn.cursor()
+    log_utility.print_run_info_f("execute sql [%s] at [dst] \n", sql)
+    try:
+        cur.execute(sql)
+        row = cur.fetchone()
+        count = int(row[0]) if row is not None else -1
+    finally:
+        cur.close()
+    return count >= 1
+
+
+def get_partition_column_name(ctx: JobContext, table_name: str) -> str:
+    """Return the (single, top-level) partition column name, or "" (Java method).
+
+    Limitation (same as Java): one partition level, one partition column. Native
+    targets read ``pg_partitioned_table.partattrs[0]``; legacy GP reads
+    ``pg_partition.paratts[0]`` — chosen by probing the catalog. ``dst`` connection.
+    """
+    parts = _split_schema_table(table_name)
+    if len(parts) == 2:
+        schema_pred = "n.nspname='%s'" % parts[0].lower()
+        rel = parts[1].lower()
+    else:
+        schema_pred = "n.nspname=current_schema()"
+        rel = parts[0].lower()
+
+    if _target_uses_legacy_partition_catalog(ctx):
+        sql = ("select a.attname from pg_namespace n, pg_class c, pg_partition p, pg_attribute a "
+               "where %s and c.relname='%s' and c.relnamespace = n.oid and p.parrelid = c.oid "
+               "and a.attrelid=c.oid and a.attnum=p.paratts[0]" % (schema_pred, rel))
+    else:
+        sql = ("select a.attname from pg_namespace n, pg_class c, pg_partitioned_table p, pg_attribute a "
+               "where %s and c.relname='%s' and c.relnamespace = n.oid and p.partrelid = c.oid "
+               "and a.attrelid=c.oid and a.attnum=p.partattrs[0] " % (schema_pred, rel))
+
+    conn = connection.get_connection(ctx, "dst")
+    cur = conn.cursor()
+    log_utility.print_run_info_f("execute sql [%s] at [dst] \n", sql)
+    try:
+        cur.execute(sql)
+        row = cur.fetchone()
+        partition_column = row[0] if row is not None and row[0] is not None else ""
+    finally:
+        cur.close()
+    return partition_column

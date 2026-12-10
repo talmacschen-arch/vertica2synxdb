@@ -322,6 +322,24 @@ class JobContext:
                 % (header_clause, self.column_value_separator, self.extable_create_encoding))
 
     # ------------------------------------------------------------------ #
+    # data-migration flags (consumed by the M7 data path)                #
+    # ------------------------------------------------------------------ #
+    def is_v4x(self) -> bool:
+        return self.v4x
+
+    def is_do_replace_0x00(self) -> bool:
+        return self.do_replace_0x00
+
+    def get_replace_0x00to(self) -> Optional[str]:
+        return self.replace_0x00to
+
+    def is_do_replace_0x01(self) -> bool:
+        return self.do_replace_0x01
+
+    def get_replace_0x01to(self) -> Optional[str]:
+        return self.replace_0x01to
+
+    # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
     # ------------------------------------------------------------------ #
     def _rooted(self, *parts: str) -> str:
