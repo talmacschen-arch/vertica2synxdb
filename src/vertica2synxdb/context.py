@@ -339,6 +339,123 @@ class JobContext:
     def get_replace_0x01to(self) -> Optional[str]:
         return self.replace_0x01to
 
+    # ---- data-migration job inputs (M7b) ----
+    def get_include_table(self) -> Optional[str]:
+        return self.include_table
+
+    def get_mode(self) -> Optional[str]:
+        return self.mode
+
+    def get_stat_column(self) -> Optional[str]:
+        return self.stat_column
+
+    def get_stat_column_value(self) -> Optional[str]:
+        return self.stat_column_value
+
+    def get_stat_row_limit(self) -> Optional[str]:
+        return self.stat_row_limit
+
+    def get_data_where_extra_expr_list(self) -> Optional[List[str]]:
+        return self.data_where_extra_expr_list
+
+    def get_data_split_column_expr_list(self) -> Optional[List[str]]:
+        return self.data_split_column_expr_list
+
+    def get_read_row_count(self) -> int:
+        return self.read_row_count
+
+    def get_load_batch_count(self) -> int:
+        return self.load_batch_count
+
+    def get_data_parallel_min(self) -> int:
+        return self.data_parallel_min
+
+    def get_data_parallel_max(self) -> int:
+        return self.data_parallel_max
+
+    def get_fetch_size(self) -> int:
+        return self.fetch_size
+
+    def get_data_migration_way(self) -> Optional[str]:
+        return self.data_migration_way
+
+    def get_column_value_separator_auto_adjust_sample_row_limit(self) -> int:
+        return self.column_value_separator_auto_adjust_sample_row_limit
+
+    def set_column_value_separator(self, value: str) -> None:
+        self.column_value_separator = value
+
+    def set_column_value_header(self, value: bool) -> None:
+        self.column_value_header = value
+
+    def get_try_get_data_anyway(self) -> Optional[str]:
+        return self.try_get_data_anyway
+
+    def is_debug(self) -> bool:
+        return self.debug
+
+    def get_perf_debug(self) -> Optional[str]:
+        return self.perf_debug
+
+    def is_do_datadir_cleanup(self) -> bool:
+        return self.do_datadir_cleanup
+
+    def is_load_with_copy_from(self) -> bool:
+        return self.load_with_copy_from
+
+    def get_extable_create_encoding(self) -> Optional[str]:
+        return self.extable_create_encoding
+
+    def get_gpfdist_extra_options(self) -> Optional[str]:
+        return self.gpfdist_extra_options
+
+    def is_check_rowcount_after_insert(self) -> bool:
+        return self.check_rowcount_after_insert
+
+    def is_truncate_before_load(self) -> bool:
+        return self.truncate_before_load
+
+    def is_clean_partition_before_load(self) -> bool:
+        return self.clean_partition_before_load
+
+    def is_delete_before_load(self) -> bool:
+        return self.delete_before_load
+
+    def is_behavior_option_data_migration_clean_with_trunc_part(self) -> bool:
+        return self.behavior_option_data_migration_clean_with_trunc_part
+
+    def is_behavior_option_use_child_part_table_name(self) -> bool:
+        return self.behavior_option_use_child_part_table_name
+
+    def get_workaround_list(self) -> Optional[str]:
+        return self.workaround_list
+
+    # ---- separate-gpfdist (M7b) ----
+    def is_use_separate_gpfdist(self) -> bool:
+        return self.use_separate_gpfdist
+
+    def get_separate_gpfdist_data_dir(self) -> Optional[str]:
+        return self.separate_gpfdist_data_dir
+
+    def get_separate_gpfdist_host(self) -> Optional[str]:
+        return self.separate_gpfdist_host
+
+    def get_separate_gpfdist_port(self) -> int:
+        return self.separate_gpfdist_port
+
+    def get_separate_gpfdist_ext_table_path(self) -> Optional[str]:
+        return self.separate_gpfdist_ext_table_path
+
+    # ---- source conn info used in data-migration log/flow (M7b) ----
+    def get_source_host(self) -> Optional[str]:
+        return self.source_host
+
+    def get_source_port(self) -> Optional[str]:
+        return self.source_port
+
+    def get_source_db_name(self) -> Optional[str]:
+        return self.source_db_name
+
     # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
     # ------------------------------------------------------------------ #
