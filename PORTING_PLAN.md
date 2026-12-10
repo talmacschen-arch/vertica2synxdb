@@ -302,9 +302,13 @@ real Vertica/SynxDB is required before marking it done.
     not live-tested** (no Hadoop here). Offline mode in `do_it` (single table; count local
     file lines; clean; load pre-exported files; multi-table rejected). context +8 getters
     (hdfs_*, source_user/source_pwd). 6 new wiring tests replaced the 3 "not implemented"
-    stubs; suite **232 passed**. vsql path live-tested V25→SynxDB 4.5 (`live_smoke_m7c.py`,
-    boundary round-trip via SQL escaping) — note vsql connects slowly to the K8s source, so
-    the live run is long-running.
+    stubs; suite **232 passed**. **vsql path live-tested V25→SynxDB 4.5** (`live_smoke_m7c.py`):
+    boundary data (backslash, newline, literal `\N`/`\.`, NULL, numeric) round-trips via
+    SQL-side escaping + COPY FROM. **Deliberate deviation:** Java hardcodes vsql's `-C`
+    (connection load balancing); made it a ctx flag `vsql_load_balance` (default True = Java).
+    This box reaches V25 via a K8s LB and `-C` redirects vsql to an unreachable backend (SSL
+    negotiation timeout) while the Python driver connects fine; the live run first failed
+    LOUD here (correct), then passed with `-C` off. hdfs stays port-only.
 - **Acceptance:** each ported load path runs against live DBs (HDFS excepted); row
   counts match; parallel-split behaviour matches Java.
 
@@ -504,6 +508,9 @@ re-done as a thin FastAPI/Flask service as a separate track.
   one file, license-tolerant), `hdfs` (EXPORT TO PARQUET + gphdfs external table,
   **port-only, no Hadoop here**), and offline mode (load pre-exported local files). +8
   ctx getters. 6 new wiring tests replaced the 3 "not implemented" stubs; suite **232
-  passed**. vsql path live-tested V25→SynxDB 4.5 (`tests/live_smoke_m7c.py`); vsql
-  connects slowly to the K8s source so the live run is long. With M7a/M7b/M7c, M7 is
-  complete; next is M8 (data comparison).
+  passed**. vsql path live-tested V25→SynxDB 4.5 (`tests/live_smoke_m7c.py`): boundary
+  data round-trips via SQL-side escaping + COPY FROM. Made vsql's `-C` a ctx flag
+  `vsql_load_balance` (default True = Java); on this box's K8s LB, `-C` redirects vsql
+  to an unreachable backend (SSL timeout) so the live run turns it off — the run first
+  failed loud (correct), then passed. With M7a/M7b/M7c, M7 is complete; next is M8
+  (data comparison).

@@ -88,6 +88,10 @@ def _ctx():
     ctx.truncate_before_load = True
     ctx.stat_column = None
     ctx.log_folder = "log"           # vsql writes its command script here
+    # This box reaches V25 via a K8s LB; vsql's -C (load balancing) redirects to an
+    # unreachable backend and its SSL negotiation times out. The Python driver does not
+    # use -C. Turn it off so vsql connects (default True preserves Java behaviour).
+    ctx.vsql_load_balance = False
     return ctx
 
 

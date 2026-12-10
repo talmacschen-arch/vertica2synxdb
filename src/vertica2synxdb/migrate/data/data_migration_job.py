@@ -610,13 +610,14 @@ class DataMigrationJob(Job):
         else:
             sep_opt = "-F '%s'" % ctx.get_column_value_separator()
 
+        c_opt = "-C" if ctx.is_vsql_load_balance() else ""  # Java hardcodes -C; see context note
         cmd_full = " %s %s %s %s %s %s %s %s %s %s %s" % (
             "vsql",
             "-h " + str(ctx.get_source_host()),
             "-p " + str(ctx.get_source_port()),
             "-U " + str(ctx.get_source_user()),
             "-w '" + str(ctx.get_source_pwd()) + "'",
-            "-C", "-At", "-P null='\\N'",
+            c_opt, "-At", "-P null='\\N'",
             sep_opt,
             "-o '%s' " % output_file_path,
             "-c \" %s \"" % escaped_col_data_sql)

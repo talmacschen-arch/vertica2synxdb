@@ -155,6 +155,11 @@ class JobContext:
         self.log_folder: Optional[str] = None
 
         self.data_migration_way: Optional[str] = None
+        # select-vsql: pass vsql's -C (connection load balancing). Java hardcodes it on;
+        # kept configurable because on some clusters (e.g. K8s with a redirect to an
+        # unreachable backend) -C makes vsql's SSL negotiation time out. Default True
+        # preserves Java behaviour.
+        self.vsql_load_balance: bool = True
         self.print_log_to_console: bool = False
         self.use_meta_db: bool = False
 
@@ -462,6 +467,9 @@ class JobContext:
     def get_source_pwd(self) -> Optional[str]:
         # Raw field, as connection.py reads it (decryption, if any, is applied there).
         return self.source_pwd
+
+    def is_vsql_load_balance(self) -> bool:
+        return self.vsql_load_balance
 
     # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
