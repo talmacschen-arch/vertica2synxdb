@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a (data-dependency layer) done, live smoke passed, awaiting merge.**
+**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a merged (PR #10); M7b (core online data path) done, live e2e passed, awaiting merge.**
 
 ---
 
@@ -31,8 +31,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | PR #7 |
 | &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | PR #9 (merged) |
 | M7 | data migration + gpfdist/vsql/COPY/HDFS | 🔵 | — | — |
-| &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ | 2026-12-10 | `feat/m7a-data-deps` (live smoke passed) |
-| &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ merged | 2026-12-10 | PR #10 |
+| &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ | 2026-12-10 | `feat/m7b-data-core` (live e2e passed — BOTH COPY FROM + gpfdist) |
 | &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ⬜ | — | — |
 | M8 | data comparison | ⬜ | — | — |
 | M9 | application (python) migration | ⬜ | — | — |
@@ -274,13 +274,25 @@ real Vertica/SynxDB is required before marking it done.
       **212 passed**; acceptance oracle `tests/live_smoke_m7a.py` passed against live
       V25 (get_table_meta + OID classification) and live SynxDB 4.5 (native partition
       probes, `pg_partition` confirmed absent).
-  - **M7b — core data path ⬜.** `DataMigrationJob.doIt` (online; multi-table,
-    stat-column, data-split thread pool → `concurrent.futures`) + `migrate_one_split`
-    select-fetch/together branch (streaming read, batch write, escape/0x00/0x01) +
-    `loadTableData` with the gpfdist external-table path **and** the `COPY FROM` path
-    (psycopg2 `copy_expert`) + `cleanBeforeLoadTableData` / `adjustSeperator` /
-    `doWorkAround` / `writeDataMigratinFinalResultMessage` / `startGpfDists`. Live e2e:
-    real V25 → SynxDB 4.5 row-exact copy.
+  - **M7b — core data path ✅ (2026-12-10, `feat/m7b-data-core`).** `DataMigrationJob.do_it`
+    (online; multi-table, stat-column, data-split thread pool → `concurrent.futures`) +
+    `migrate_one_split` select-fetch/together branch (streaming read via `fetchone`, batch
+    write, per-char escape + 0x00/0x01 replace) + `load_table_data` with the gpfdist
+    external-table path **and** the `COPY FROM` path (psycopg2 `copy_expert`) +
+    `clean_before_load_table_data` / `adjust_separator` / `do_workaround` /
+    `write_data_migration_final_result_message` / `start_gpf_dists`. select-fetch vs
+    select-together collapse to one streaming loop (vertica_python always streams).
+    **Live e2e passed — BOTH load paths** (V25 → SynxDB 4.5, tool runs on the SynxDB
+    coordinator host so gpfdist call-back works): (1) **COPY FROM** — 7-row boundary
+    table (backslash, embedded newline, literal `\N`/`\.`, NULL, numeric), every value
+    round-trips; (2) **gpfdist external table** — benign 5-row table (CSV can't unescape
+    backslash/newline, so Phase 2 is benign), start gpfdist → CREATE EXTERNAL TABLE
+    `gpfdist://…` → INSERT…SELECT → post-insert row-count check → drop, row count exact
+    incl. NULL. Both exercise the multi-batch loop (read_row_count=2, load_batch_count=2).
+    (The non-separate-gpfdist location URL is `gpfdist://IP:PORT///*` — faithful to Java,
+    triple slash tolerated by gpfdist.) 17 new unit tests
+    (escape, batch-loop wiring, COPY SQL text, clean modes, adjust-separator, gpfdist
+    start, M7c boundaries fail loudly). Suite 229 passed.
   - **M7c — remaining paths ⬜.** `select-vsql` subprocess path (vsql on this box) +
     HDFS `EXPORT TO PARQUET` + gphdfs external table (**port-only, not live-tested** —
     no Hadoop here, hooks left and clearly marked) + offline mode.
@@ -456,3 +468,25 @@ re-done as a thin FastAPI/Flask service as a separate track.
   (+40). Acceptance oracle `tests/live_smoke_m7a.py` passed against live V25
   (metadata + OID classification) and live SynxDB 4.5 (native partition probes,
   `pg_partition` confirmed absent).
+- **2026-12-10** — M7a merged (PR #10). M7b done (`feat/m7b-data-core`, core online
+  data path). Ported `DataMigrationJob`: `do_it` online orchestration (multi-table ×
+  stat-column-value × data-split, data-split subtasks on a `concurrent.futures`
+  thread pool), `migrate_one_split` (count/sample/try-get-anyway logic + streaming
+  read), the batch read→write→load loop, per-char escape (`\n`/`\N`/`\.`/`\`) +
+  0x00/0x01 replace, `load_table_data` with both the `COPY FROM` path (psycopg2
+  `copy_expert`) and the gpfdist external-table path, plus `clean_before_load`,
+  `adjust_separator`, `do_workaround` (issue-2484), the final-result message, and
+  `start_gpf_dists`. JDBC→DB-API notes: `getString`→`str` (None kept); select-fetch
+  and select-together collapse to one `fetchone` streaming loop (vertica_python always
+  streams). offline mode + select-vsql + hdfs raise `NotImplementedError` (M7c).
+  **Live e2e `tests/live_smoke_m7b.py` passed — BOTH load paths** (V25 → SynxDB 4.5;
+  the tool runs ON the SynxDB coordinator host `192.168.195.236`, so the target
+  segments can fetch from this host's gpfdist): Phase 1 **COPY FROM** — 7-row boundary
+  table (backslash, embedded newline, literal `\N`/`\.`, NULL, numeric) round-trips
+  value-for-value; Phase 2 **gpfdist external table** — benign 5-row table (CSV can't
+  unescape, so benign), full start-gpfdist → CREATE EXTERNAL TABLE → INSERT → post-insert
+  row-count check → drop, row count exact incl. NULL. Both exercise the multi-batch
+  loop. Unit suite **229 passed** (+17). (gpfdist start initially failed only because
+  the derived log dir `folder_root/subdir/log_folder/gpfdist` didn't exist — app-startup
+  concern, created in the smoke; no code change. The faithful `gpfdist://IP:PORT///*`
+  URL with empty separate-gpfdist path segments is tolerated by gpfdist.)
