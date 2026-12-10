@@ -456,6 +456,13 @@ class JobContext:
     def get_source_db_name(self) -> Optional[str]:
         return self.source_db_name
 
+    def get_source_user(self) -> Optional[str]:
+        return self.source_user
+
+    def get_source_pwd(self) -> Optional[str]:
+        # Raw field, as connection.py reads it (decryption, if any, is applied there).
+        return self.source_pwd
+
     # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
     # ------------------------------------------------------------------ #
@@ -500,6 +507,27 @@ class JobContext:
             p, normalized,
         )
         return normalized
+
+    # ------------------------------------------------------------------ #
+    # HDFS getters (M7c hdfs export-to-parquet path)                      #
+    # ------------------------------------------------------------------ #
+    def get_hdfs_cluster_name(self):
+        return self.hdfs_cluster_name
+
+    def get_hdfs_host(self):
+        return self.hdfs_host
+
+    def get_hdfs_port(self):
+        return self.hdfs_port
+
+    def get_hdfs_folder_root_cluster_name(self):
+        return self.hdfs_folder_root_cluster_name
+
+    def get_hdfs_tabledata_clean_action(self):
+        return self.hdfs_tabledata_clean_action
+
+    def get_hdfs_tabledata_clean_user(self):
+        return self.hdfs_tabledata_clean_user
 
     # ------------------------------------------------------------------ #
     # schema.table name map (CSV config)                                 #

@@ -367,31 +367,171 @@ def test_start_gpfdist_failure_raises(monkeypatch):
         DataMigrationJob().start_gpf_dists("/d", 20001, "/tmp/g.log", None)
 
 
+def _table_meta_c1c2():
+    tm = TableMeta("s.t")
+    tm.add_col_meta(ColumnMeta("c1", 9, "varchar", True))
+    tm.add_col_meta(ColumnMeta("c2", 9, "varchar", True))
+    return tm
+
+
 # --------------------------------------------------------------------------- #
-# M7c boundaries fail loudly                                                   #
+# offline mode (M7c): load pre-exported local files, no source read            #
 # --------------------------------------------------------------------------- #
-def test_offline_mode_not_implemented():
+def test_offline_mode_loads_local_files(monkeypatch):
     ctx = JobContext()
     ctx.mode = "offline"
     ctx.include_table = "s.t"
     ctx.column_value_separator = "|"
-    with pytest.raises(NotImplementedError):
+    ctx.folder_root = "/root"
+    ctx.folder_subdir = "sub"
+    ctx.input_folder_data = "input-data"
+
+    monkeypatch.setattr(file_utility, "count_dir_file_total_lines", lambda d: 42)
+    clean_called = {}
+    monkeypatch.setattr(DataMigrationJob, "_clean_before_load_table_data",
+                        lambda self, ctx, t, first, sc, scv: clean_called.update(table=t, first=first))
+    load_called = {}
+
+    def fake_load(self, ctx, include_table, col_name_list, table_data_dir, *a, **k):
+        load_called.update(table=include_table, dir=table_data_dir, cols=col_name_list)
+        return 42
+    monkeypatch.setattr(DataMigrationJob, "_load_table_data", fake_load)
+
+    job = DataMigrationJob()
+    result = job.do_it(ctx)
+
+    assert result is True
+    assert clean_called == {"table": "s.t", "first": True}
+    assert load_called["table"] == "s.t" and load_called["cols"] is None
+    assert load_called["dir"].endswith("s.t")           # input-data/.../s.t
+    assert job.class_final_result is True                # 42 read == 42 load == 42 server
+
+
+def test_offline_mode_rejects_multiple_tables():
+    ctx = JobContext()
+    ctx.mode = "offline"
+    ctx.include_table = "s.t1,s.t2"
+    ctx.column_value_separator = "|"
+    with pytest.raises(ValueError):
         DataMigrationJob().do_it(ctx)
 
 
-@pytest.mark.parametrize("way", ["select-vsql", "hdfs"])
-def test_vsql_hdfs_not_implemented(monkeypatch, way):
+# --------------------------------------------------------------------------- #
+# select-vsql read path (M7c): vsql subprocess builds the right command        #
+# --------------------------------------------------------------------------- #
+def test_vsql_path_builds_command_and_loads(monkeypatch, tmp_path):
     ctx = _ctx_online()
-    ctx.data_migration_way = way
-    ctx.try_get_data_anyway = None
-    job = DataMigrationJob()
+    ctx.data_migration_way = "select-vsql"
+    ctx.source_host = "srchost"
+    ctx.source_port = "5433"
+    ctx.source_user = "dba"
+    ctx.source_pwd = "secret"
+    ctx.folder_root = str(tmp_path)
+    ctx.folder_subdir = "s"
+    ctx.log_folder = "log"
+    os.makedirs(ctx.get_log_folder(), exist_ok=True)
+    ctx.do_datadir_cleanup = False
 
-    cur = FakeCursor(rows=[], description=[("c", 9, 0, 0, None, None, True)], fetchone_row=(5,))
-    monkeypatch.setattr(connection, "get_connection_new", lambda ctx, loc: FakeConn(cur))
-    monkeypatch.setattr(connection, "close_connection_new", lambda conn: None)
-    monkeypatch.setattr(file_utility, "create_dir", lambda d: None)
+    monkeypatch.setattr(executor, "get_escape_col_query_str", lambda ctx, tm: "ESC")
+    monkeypatch.setattr(file_utility, "remove_file", lambda p: None)  # keep script to inspect
 
-    with pytest.raises(NotImplementedError):
-        job.migrate_one_split(
-            ctx, 10, 2, "s.t", None, None, None, None, "", " where x ", " where y ",
-            "|", None, "/d", "/dh", 0, None)
+    import vertica2synxdb.migrate.data.data_migration_job as dmj
+    monkeypatch.setattr(dmj.subprocess, "Popen",
+                        lambda *a, **k: FakePopen(["vsql ran\n"]))
+    load_called = {}
+    monkeypatch.setattr(DataMigrationJob, "_load_table_data",
+                        lambda self, ctx, t, cols, d, *a, **k: load_called.update(dir=d, cols=cols) or 7)
+    final = {}
+    monkeypatch.setattr(DataMigrationJob, "write_data_migration_final_result_message",
+                        lambda self, t, ctx, tr, tl, ts, *a, **k: final.update(read=tr, load=tl, server=ts))
+
+    sub_dir = str(tmp_path / "split")
+    os.makedirs(sub_dir, exist_ok=True)
+    DataMigrationJob()._run_vsql(
+        ctx, "s.t", _table_meta_c1c2(), None, None, None, "select * from s.t",
+        "select count(*) from s.t", None, sub_dir, 0, None, 7)
+
+    # the generated vsql script was written under the log folder; read it back
+    scripts = [p for p in os.listdir(ctx.get_log_folder()) if p.endswith(".sh")]
+    assert scripts, "vsql script written"
+    content = open(os.path.join(ctx.get_log_folder(), scripts[0])).read()
+    assert "vsql" in content
+    assert "-h srchost" in content and "-p 5433" in content and "-U dba" in content
+    assert "-F '|'" in content                       # separator option (non-x01)
+    assert "select ESC from s.t" in content          # escape injected via SQL
+    assert ("-o '%s" % sub_dir) in content           # one output file in sub_dir
+    assert load_called["dir"] == sub_dir and load_called["cols"] == "c1,c2"
+    assert final == {"read": 7, "load": 7, "server": 7}
+
+
+def test_vsql_path_fails_loudly_when_no_output(monkeypatch, tmp_path):
+    ctx = _ctx_online()
+    ctx.data_migration_way = "select-vsql"
+    ctx.source_pwd = "p"
+    ctx.folder_root = str(tmp_path); ctx.folder_subdir = "s"; ctx.log_folder = "log"
+    os.makedirs(ctx.get_log_folder(), exist_ok=True)
+    monkeypatch.setattr(executor, "get_escape_col_query_str", lambda ctx, tm: "ESC")
+    monkeypatch.setattr(file_utility, "remove_file", lambda p: None)
+    import vertica2synxdb.migrate.data.data_migration_job as dmj
+    # no stdout, stderr without "license" -> started stays False -> raise
+    monkeypatch.setattr(dmj.subprocess, "Popen",
+                        lambda *a, **k: FakePopen([], ["connection refused\n"]))
+    with pytest.raises(Exception):
+        DataMigrationJob()._run_vsql(
+            ctx, "s.t", _table_meta_c1c2(), None, None, None, "select * from s.t",
+            "cnt", None, str(tmp_path), 0, None, 1)
+
+
+# --------------------------------------------------------------------------- #
+# hdfs read path (M7c, port-only): EXPORT TO PARQUET + gphdfs load             #
+# --------------------------------------------------------------------------- #
+def test_hdfs_path_export_and_load(monkeypatch):
+    ctx = _ctx_online()
+    ctx.data_migration_way = "hdfs"
+    ctx.hdfs_folder_root_cluster_name = None          # -> hdfs://<dir> (no cluster prefix)
+    ctx.hdfs_host = "nn"; ctx.hdfs_port = "50070"
+    ctx.hdfs_tabledata_clean_user = "dba"; ctx.hdfs_tabledata_clean_action = "none"
+
+    exec_sqls = []
+    monkeypatch.setattr(executor, "execute_new",
+                        lambda ctx, loc, sql: exec_sqls.append((loc, sql)) or 5)
+    load_called = {}
+    monkeypatch.setattr(DataMigrationJob, "_load_table_data",
+                        lambda self, ctx, t, cols, d, *a, **k: load_called.update(dir=d) or 5)
+    del_called = {}
+    monkeypatch.setattr(file_utility, "generate_hdfs_data_delete_cmd",
+                        lambda *a: del_called.update(args=a))
+    final = {}
+    monkeypatch.setattr(DataMigrationJob, "write_data_migration_final_result_message",
+                        lambda self, t, ctx, tr, tl, ts, *a, **k: final.update(read=tr, load=tl, server=ts))
+
+    DataMigrationJob()._run_hdfs(
+        ctx, "s.t", _table_meta_c1c2(), None, None, None, "select * from s.t",
+        "cnt", "/dh/split-0", 0, None, 5)
+
+    assert exec_sqls == [("src", "EXPORT TO PARQUET(directory='hdfs:///dh/split-0') AS select * from s.t")]
+    assert load_called["dir"] == "/dh/split-0"
+    assert del_called["args"][2] == "/dh/split-0"      # hdfs_dir passed to delete cmd
+    assert final == {"read": 5, "load": 5, "server": 5}
+
+
+def test_load_with_gpfdist_hdfs_builds_gphdfs_location(monkeypatch):
+    ctx = _ctx_online()
+    ctx.data_migration_way = "hdfs"
+    ctx.hdfs_cluster_name = "paa_cluster"
+    ctx.check_rowcount_after_insert = False
+    monkeypatch.setenv("VT2HD_CONTAINER_HOST_IP", "1.2.3.4")  # avoid hostname lookup
+
+    exec_sqls = []
+    monkeypatch.setattr(executor, "execute_new",
+                        lambda ctx, loc, sql: exec_sqls.append(sql) or 1)
+
+    n = DataMigrationJob()._load_with_gpfdist(
+        ctx, "s.t", None, "/tmp/datadir", _table_meta_c1c2(), "select count(*) from s.t",
+        "sv", 0, "s.t", "|")
+
+    assert n == 1
+    create = [s for s in exec_sqls if "create external table" in s][0]
+    assert "gphdfs://tmp/datadir hdfs_cluster_name=paa_cluster" in create   # no leading slash
+    assert "FORMAT 'PARQUET'" in create
+    assert "gpfdist://" not in create                                        # not the csv path
