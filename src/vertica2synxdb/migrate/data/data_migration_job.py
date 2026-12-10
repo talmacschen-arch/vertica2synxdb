@@ -23,6 +23,7 @@ JDBC → DB-API adaptations (behaviour kept identical):
 
 import os
 import random
+import re
 import socket
 import subprocess
 import threading
@@ -99,8 +100,39 @@ class DataMigrationJob(Job):
                 ctx.get_separate_gpfdist_port())
 
         if not (ctx.get_mode() or "").lower() == "online":
-            # offline mode — deferred to M7c
-            raise NotImplementedError("offline data migration mode is M7c")
+            # offline mode: load pre-exported local files, no source read. (Java marks
+            # this "todo: test"; it needs files already staged under the data dir.)
+            if len(include_tables) != 1:
+                raise ValueError("Data migration + offline mode, only support one table each time. ")
+
+            total_read_rows = 0
+            total_load_rows_from_server_response = 0
+            include_table = include_tables[0]
+
+            table_data_dir = ctx.get_input_folder_data() + SEP + include_table
+            if ctx.is_use_separate_gpfdist():
+                table_data_dir = ctx.get_separate_gpfdist_data_dir() + SEP + include_table
+
+            try:
+                total_read_rows = file_utility.count_dir_file_total_lines(table_data_dir)
+                log_utility.print_run_info_f(
+                    "Table [%s], load total [%d] rows from local file into target. total load [%d] rows, total rows [%d], load percentage [%s]  \n",
+                    include_table, total_read_rows, total_read_rows, total_read_rows,
+                    data_utility.calculate_percentage_str(total_read_rows, total_read_rows))
+                self._clean_before_load_table_data(ctx, include_table, True, None, None)
+                total_load_rows_from_server_response = self._load_table_data(
+                    ctx, include_table, None, table_data_dir, None, None, None, None, 0)
+            except Exception as e:  # noqa: BLE001
+                log_utility.print_run_info_f(repr(e) + "\n")
+                import traceback
+                traceback.print_exc()
+                final_result = False
+            finally:
+                self.write_data_migration_final_result_message(
+                    include_table, ctx, total_read_rows, total_read_rows,
+                    total_load_rows_from_server_response, None, None, None, 0, None, None)
+
+            return final_result
 
         for include_table in include_tables:
             total_read_rows = 0
@@ -383,9 +415,17 @@ class DataMigrationJob(Job):
                              do_replace_0x01, replace_0x01to, total_read_rows, total_load_rows,
                              total_load_rows_from_server_response, total_load_rows_size)
         elif way == "select-vsql":
-            raise NotImplementedError("select-vsql read path is M7c")
+            self._run_vsql(ctx, include_table, table_meta, stat_column, stat_column_value,
+                           stat_row_limit, data_sql, count_sql, stat_column_one_value,
+                           sub_dir, data_split_index, data_split_column_expr_with_value,
+                           table_query_total_count)
         elif way == "hdfs":
-            raise NotImplementedError("hdfs export-to-parquet path is M7c")
+            sub_dir_hdfs = "%s/%s-%s/split-%s" % (
+                table_data_dir_hdfs, stat_column, stat_column_one_value, data_split_index)
+            self._run_hdfs(ctx, include_table, table_meta, stat_column, stat_column_value,
+                           stat_row_limit, data_sql, count_sql, sub_dir_hdfs,
+                           data_split_index, data_split_column_expr_with_value,
+                           table_query_total_count)
         else:
             raise ValueError("Invalid migration way: " + ctx.get_data_migration_way())
 
@@ -549,6 +589,135 @@ class DataMigrationJob(Job):
         self.write_data_migration_final_result_message(
             include_table, ctx, total_read_rows, total_load_rows,
             total_load_rows_from_server_response, stat_column, stat_column_value,
+            stat_row_limit, data_split_index, data_split_column_expr_with_value, None)
+
+    # ===================================================================== #
+    # select-vsql read path (M7c): vsql subprocess writes one file, then load #
+    # ===================================================================== #
+    def _run_vsql(self, ctx, include_table, table_meta, stat_column, stat_column_value,
+                  stat_row_limit, data_sql, count_sql, stat_column_one_value, sub_dir,
+                  data_split_index, data_split_column_expr_with_value,
+                  table_query_total_count) -> None:
+        # one batch, one file (batch 0). Escaping is done in SQL (not in Python) via
+        # get_escape_col_query_str; vsql writes the file with -o.
+        output_file_path = "%s%s%s-%d.csv" % (sub_dir, SEP, include_table, 0)
+        escaped_col_data_sql = data_sql.replace(
+            "select *", "select %s" % executor.get_escape_col_query_str(ctx, table_meta))
+        log_utility.print_run_info_f("dataSQL [%s], escapedColDataSQL [%s]", data_sql, escaped_col_data_sql)
+
+        if ctx.is_column_value_separator_use_x01():
+            sep_opt = "-F $'\\%s'" % ctx.get_column_value_separator()  # vsql way has no mc (multi-char) support
+        else:
+            sep_opt = "-F '%s'" % ctx.get_column_value_separator()
+
+        c_opt = "-C" if ctx.is_vsql_load_balance() else ""  # Java hardcodes -C; see context note
+        cmd_full = " %s %s %s %s %s %s %s %s %s %s %s" % (
+            "vsql",
+            "-h " + str(ctx.get_source_host()),
+            "-p " + str(ctx.get_source_port()),
+            "-U " + str(ctx.get_source_user()),
+            "-w '" + str(ctx.get_source_pwd()) + "'",
+            c_opt, "-At", "-P null='\\N'",
+            sep_opt,
+            "-o '%s' " % output_file_path,
+            "-c \" %s \"" % escaped_col_data_sql)
+
+        script_file_path = "%s/%s-%s-%s-%d.sh" % (
+            ctx.get_log_folder(), include_table, stat_column, stat_column_one_value, data_split_index)
+        log_utility.print_run_info_f("vsql script path [%s] \n content [%s]", script_file_path,
+                                     re.sub(r"-w '.*' -C", "-w '***' -C", cmd_full, count=1))
+        with open(script_file_path, "w") as f:
+            f.write(cmd_full)
+
+        proc = subprocess.Popen(["sh", script_file_path], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        num_stdout_line = 0
+        started = True
+        last_line = ""
+        for line in proc.stdout:
+            num_stdout_line += 1
+            last_line = line
+            log_utility.print_run_info_f("vsql input stream: %s", line)
+
+        no_license = False
+        if num_stdout_line == 0:
+            for line in proc.stderr:
+                started = False
+                last_line = line
+                log_utility.print_run_info_f("vsql error stream: %s", line)
+                if "license" in line.lower():
+                    no_license = True
+        if (started is False) and no_license:
+            started = True
+
+        file_utility.remove_file(script_file_path)
+
+        if not started:
+            raise Exception("failed to start vsql, message: " + last_line)
+
+        proc.kill()
+
+        col_names = table_meta.get_col_names()
+        loaded = self._load_table_data(ctx, include_table, col_names, sub_dir, table_meta,
+                                       count_sql, stat_column, stat_column_value, data_split_index)
+
+        if ctx.is_do_datadir_cleanup():
+            log_utility.print_run_info_f(
+                "Table [%s], statColumn [%s], statColumnValue [%s], statRowLimit [%s], remove this batch data file dir [%s] \n",
+                include_table, stat_column, stat_column_value, stat_row_limit, sub_dir)
+            file_utility.remove_dir(sub_dir)
+
+        self.write_data_migration_final_result_message(
+            include_table, ctx, table_query_total_count, table_query_total_count, loaded,
+            stat_column, stat_column_value, stat_row_limit, data_split_index,
+            data_split_column_expr_with_value, None)
+
+    # ===================================================================== #
+    # hdfs read path (M7c, PORT-ONLY — no Hadoop here, not live-tested)      #
+    # ===================================================================== #
+    def _run_hdfs(self, ctx, include_table, table_meta, stat_column, stat_column_value,
+                  stat_row_limit, data_sql, count_sql, sub_dir_hdfs, data_split_index,
+                  data_split_column_expr_with_value, table_query_total_count) -> None:
+        hdfs_cluster = ctx.get_hdfs_folder_root_cluster_name()
+        if string_utility.is_not_empty_string(hdfs_cluster):
+            export_sql = "EXPORT TO PARQUET(directory='hdfs://%s%s') AS %s" % (hdfs_cluster, sub_dir_hdfs, data_sql)
+        else:
+            export_sql = "EXPORT TO PARQUET(directory='hdfs://%s') AS %s" % (sub_dir_hdfs, data_sql)
+
+        perf = PerfStatsHdfs()
+        perf.set_end2end_cur_time()
+        perf.set_end2end_row_total_count_cur(0)
+        perf.set_export_to_hdfs_file_cur_time()
+        perf.set_export_to_hdfs_file_row_total_count(0)
+
+        exported = executor.execute_new(ctx, "src", export_sql)
+        if not (exported > 0):
+            raise Exception("Execute sql failed, [%s], resultRowCount [%d]" % (export_sql, exported))
+
+        perf.set_export_to_hdfs_file_cur_time()
+        perf.set_export_to_hdfs_file_row_total_count(exported)
+        perf.set_load_from_hdfs_file_cur_time()
+        perf.set_load_from_hdfs_file_row_total_count(0)
+
+        col_names = table_meta.get_col_names()
+        loaded = self._load_table_data(ctx, include_table, col_names, sub_dir_hdfs, table_meta,
+                                       count_sql, stat_column, stat_column_value, data_split_index)
+
+        perf.set_load_from_hdfs_file_cur_time()
+        perf.set_load_from_hdfs_file_row_total_count(loaded)
+        perf.set_end2end_cur_time()
+        perf.set_end2end_row_total_count_cur(loaded)
+        perf.print_stats(table_query_total_count, loaded)
+
+        log_utility.print_run_info_f(
+            "Table [%s], statColumn [%s], statColumnValue [%s], statRowLimit [%s], remove this data split file at hdfs [%s] \n",
+            include_table, stat_column, stat_column_value, stat_row_limit, sub_dir_hdfs)
+        file_utility.generate_hdfs_data_delete_cmd(
+            ctx.get_hdfs_host(), ctx.get_hdfs_port(), sub_dir_hdfs,
+            ctx.get_hdfs_tabledata_clean_user(), ctx.get_hdfs_tabledata_clean_action())
+
+        self.write_data_migration_final_result_message(
+            include_table, ctx, exported, exported, loaded, stat_column, stat_column_value,
             stat_row_limit, data_split_index, data_split_column_expr_with_value, None)
 
     @staticmethod
@@ -849,8 +1018,11 @@ class DataMigrationJob(Job):
         ext_table_created = False
         sql_drop_ext_table = ""
         gpfdist_process = None
+        way = ctx.get_data_migration_way().lower()
 
         try:
+            gpfdist_host_ip = ""
+            gpfdist_port = -1
             if ctx.is_use_separate_gpfdist():
                 gpfdist_host_ip = ctx.get_separate_gpfdist_host()
                 gpfdist_port = ctx.get_separate_gpfdist_port()
@@ -863,8 +1035,10 @@ class DataMigrationJob(Job):
                     local_ip = socket.gethostbyname(socket.gethostname())
                     log_utility.print_run_info_f("Local IP [%s]. \n", local_ip)
 
-                found_port = self._find_available_port_and_start(ctx, table_data_dir)
-                gpfdist_process, gpfdist_port = found_port
+                # hdfs way loads via a gphdfs external table, so no local gpfdist is started
+                if way in ("select-together", "select-fetch", "select-vsql"):
+                    found_port = self._find_available_port_and_start(ctx, table_data_dir)
+                    gpfdist_process, gpfdist_port = found_port
                 gpfdist_host_ip = local_ip
 
             ext_table_name = "%s_ext_%s_%s" % (target_table_name, stat_column_value, data_split_index)
@@ -889,7 +1063,14 @@ class DataMigrationJob(Job):
                 if string_utility.is_not_empty_string(ctx.get_separate_gpfdist_ext_table_path()):
                     separate_ext_path = ctx.get_separate_gpfdist_ext_table_path()
 
-            if string_utility.is_not_empty_string(ctx.get_external_table_create_options()):
+            if way == "hdfs":
+                # PORT-ONLY (no Hadoop on this box; not live-tested): gphdfs PARQUET
+                # external table. gphdfs needs the path WITHOUT a leading slash.
+                hdfs_cluster_name = ctx.get_hdfs_cluster_name()
+                sql_create_ext_table = ("create external table %s (like %s) location ('gphdfs://%s hdfs_cluster_name=%s') FORMAT 'PARQUET'"
+                                        % (ext_table_name, like_from_table,
+                                           file_utility.no_leading_slash(table_data_dir), hdfs_cluster_name))
+            elif string_utility.is_not_empty_string(ctx.get_external_table_create_options()):
                 sql_create_ext_table = ("create external table %s (like %s) location ('gpfdist://%s:%d/%s/%s/*') %s"
                                         % (ext_table_name, like_from_table, gpfdist_host_ip, gpfdist_port,
                                            separate_ext_path, separate_rel_path, ctx.get_external_table_create_options()))

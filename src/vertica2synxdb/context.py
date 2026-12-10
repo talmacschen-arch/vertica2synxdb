@@ -155,6 +155,11 @@ class JobContext:
         self.log_folder: Optional[str] = None
 
         self.data_migration_way: Optional[str] = None
+        # select-vsql: pass vsql's -C (connection load balancing). Java hardcodes it on;
+        # kept configurable because on some clusters (e.g. K8s with a redirect to an
+        # unreachable backend) -C makes vsql's SSL negotiation time out. Default True
+        # preserves Java behaviour.
+        self.vsql_load_balance: bool = True
         self.print_log_to_console: bool = False
         self.use_meta_db: bool = False
 
@@ -456,6 +461,16 @@ class JobContext:
     def get_source_db_name(self) -> Optional[str]:
         return self.source_db_name
 
+    def get_source_user(self) -> Optional[str]:
+        return self.source_user
+
+    def get_source_pwd(self) -> Optional[str]:
+        # Raw field, as connection.py reads it (decryption, if any, is applied there).
+        return self.source_pwd
+
+    def is_vsql_load_balance(self) -> bool:
+        return self.vsql_load_balance
+
     # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
     # ------------------------------------------------------------------ #
@@ -500,6 +515,27 @@ class JobContext:
             p, normalized,
         )
         return normalized
+
+    # ------------------------------------------------------------------ #
+    # HDFS getters (M7c hdfs export-to-parquet path)                      #
+    # ------------------------------------------------------------------ #
+    def get_hdfs_cluster_name(self):
+        return self.hdfs_cluster_name
+
+    def get_hdfs_host(self):
+        return self.hdfs_host
+
+    def get_hdfs_port(self):
+        return self.hdfs_port
+
+    def get_hdfs_folder_root_cluster_name(self):
+        return self.hdfs_folder_root_cluster_name
+
+    def get_hdfs_tabledata_clean_action(self):
+        return self.hdfs_tabledata_clean_action
+
+    def get_hdfs_tabledata_clean_user(self):
+        return self.hdfs_tabledata_clean_user
 
     # ------------------------------------------------------------------ #
     # schema.table name map (CSV config)                                 #
