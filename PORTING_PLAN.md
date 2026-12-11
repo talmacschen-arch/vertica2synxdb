@@ -445,6 +445,21 @@ real Vertica/SynxDB is required before marking it done.
       `hdfsOpenFile errno=5`. Fix: `hdfs_read_user` ctx field (the user-mapping HDFS
       identity), defaulting to the source (Vertica) user who owns the files. Proven:
       read as `gpadmin` fails, as `dbadmin` succeeds.
+      **Two further HDFS-permission caveats — FLAGGED, not verified here (do not assume):**
+      - **(a) Export write permission on the target dir.** The export itself must be able
+        to WRITE the target HDFS directory as Vertica's HDFS identity. This box's e2e
+        wrote under `/test`, which happens to be world-writable (0777), so a *restricted*
+        export dir was never exercised. In production the export path (`hdfs_folder_root`
+        + the per-split subdir) must be writable by Vertica's HDFS user, or
+        `EXPORT TO PARQUET` fails before any datalake read happens. Not tested on a
+        non-0777 dir.
+      - **(b) Alternative to reading as the owner (not implemented).** Instead of
+        `hdfs_read_user` = the owner, the exported files could be made group/world-
+        readable so datalake can read as any user — e.g. set the HDFS write umask
+        (`fs.permissions.umask-mode`) so EXPORT writes 0644, or `chmod` the export dir
+        after the write via webhdfs `SETPERMISSION`. The tool deliberately takes the
+        read-as-owner route instead (one config value, no extra HDFS calls); this
+        alternative is recorded as an option, not coded or tested.
    4. **Integer width (a cross-path FINDING, not a datalake bug)**: Vertica `INT` is
       **64-bit** → parquet INT64. The foreign table is `(LIKE target)`, so the target
       column type must be **bigint**; an `int4` target silently corrupts the binary read
