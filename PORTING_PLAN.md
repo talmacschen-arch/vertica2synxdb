@@ -38,7 +38,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M9 | application (python) migration | ✅ | 2026-12-11 | M9a PR #15 (merged) + M9b |
 | &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ merged | 2026-12-11 | PR #15 (merged) |
 | &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ code-complete + corpus-verified | 2026-12-11 | `feat/m9b-python-job` (284 passed) |
-| M10 | remaining jobs + entrypoint | ⬜ | — | — |
+| M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | 🔵 | 2026-12-11 | `feat/m10-entrypoint` |
 | M11 | e2e validation vs original corpus | ⬜ | — | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
@@ -426,10 +426,46 @@ real Vertica/SynxDB is required before marking it done.
   wired into `cli.process` — do it at M10 (the central dispatcher), alongside
   `JobType.APPLICATION_PYTHON_MIGRATION_JOB → ApplicationPythonMigrationJob`.
 
-### M10 — Remaining jobs + entrypoint ⬜
-- **Java sources:** `query/QueryJob`, `transfer/TransferJob`, `testdata/*`,
-  `Vertica2Hashdata` (main).
-- **Acceptance:** `vertica2synxdb` CLI runs one full task end-to-end.
+### M10 — Entrypoint + JobType dispatch 🔵
+Scoped (user, 2026-12-11) to **entrypoint + dispatch only**; the three unported
+jobs (testdata/query/transfer) are deferred and wired as loud stubs, to be
+ported on demand.
+- **Java source:** `Vertica2Hashdata` (main + `doIt` + `checkVersion`).
+- **Ported:** `src/vertica2synxdb/__main__.py` — `main` (job-id, `cli.process`,
+  logging init, job-id-file, `sysdb.init`, exit code), `run` (= `doIt`, the
+  `if task_has_job(...)` chain), `check_version`. The console entry
+  `vertica2synxdb = "vertica2synxdb.__main__:main"` (already declared in
+  `pyproject.toml`) now resolves.
+- **Wired jobs:** `SCHEMA_MIGRATION_JOB`→`SchemaMigrationJob`;
+  `DATA_MIGRATION_JOB`→`DataMigrationJob` (+ an automatic `DataComparisonJob`
+  pass, as in Java); `DATA_COMPARISON_JOB`→`DataComparisonJob`;
+  `APPLICATION_PYTHON_MIGRATION_JOB`→`ApplicationPythonMigrationJob`, **preceded
+  by `ctx.verify_and_save_schema_name_map()`** (Java `Vertica2Hashdata.java:283`)
+  — the schema-table map load that no production path invoked before M10.
+- **Deferred (loud stubs):** `TESTDATA_JOB` / `QUERY_JOB` / `TRANSFER_JOB`
+  dispatch branches are present in the correct order but raise
+  `NotImplementedError`, so a task asking for one fails loudly, not silently.
+- **Committed real corpus (policy change, user 2026-12-11: the old customer
+  corpus is no longer sensitive):** the real scripts + 3694-row schema-table
+  CSVs + rules + `.expect` are now committed under
+  `tests/fixtures/python_corpus/`. Only the DB passwords are redacted — in
+  `config/v2h-1.0.0.json` the `dest-pwd`/`source-pwd`/`metadb-pwd` values are
+  `REDACTED` and `password-encrypted` is `false` (the python job is offline and
+  never connects, so the values are unused).
+- **Tests:**
+  - `tests/test_entrypoint.py` — 10 wiring tests: each JobType branch reaches the
+    right job; the python branch loads the schema map *before* the job; multi
+    job-type order; deferred jobs raise; `check_version` skips the DB for python;
+    `main` maps failure to exit 1.
+  - `tests/test_python_corpus.py` — the full byte-exact corpus regression over all
+    12 modes, run against the committed fixtures. **Opt-in** (`V2H_CORPUS=1`)
+    because the 3694-row map makes the heavier scripts take tens of seconds each;
+    the default unit run skips it (12 skipped) and stays < 1s.
+- **Acceptance:** `entry.main` runs the python task end-to-end (verified: the
+  real main drives schema/with_getconn/sp_plain to `result [PASS]`); the committed
+  corpus reproduces all 12 `.expect` byte-exact; default suite green.
+- **M11 note:** `checkVersion` and the schema/data/compare branches touch live
+  DBs — exercised for real only at M11 (live Vertica + SynxDB).
 
 ### M11 — E2E validation vs original corpus ⬜
 - **Java sources:** `end_to_end_test/**` (many `.sh` + `.expect`).
