@@ -90,23 +90,59 @@ def convert_replacement(java_replacement: str) -> str:
     return "".join(out)
 
 
+# Global (non-scoped, non-negating) inline flag group, e.g. ``(?i)`` or ``(?is)``.
+# Java allows it anywhere in the pattern; Python only tolerates it at position 0
+# and *raises* (``re.error``) from 3.11 on when it appears elsewhere. The config
+# rules (notably the python-element ``DSN-name`` patterns such as ``'(?i)Vertica'``)
+# put it mid-pattern, so we lift any such group out and fold it into the ``flags``
+# argument, which is position-independent and equivalent for these rules.
+_INLINE_GLOBAL_FLAG_RE = re.compile(r"\(\?([aiLmsux]+)\)")
+_FLAG_LETTER = {
+    "a": re.A, "i": re.I, "L": re.L, "m": re.M, "s": re.S, "u": re.U, "x": re.X,
+}
+
+
+def _hoist_inline_global_flags(java_pattern: str, flags: int):
+    """Return ``(pattern, flags)`` with every global inline flag group removed from
+    the pattern and OR-ed into ``flags``. Patterns without such a group (and ones
+    where it is already at the start) come back semantically unchanged.
+    """
+    if "(?" not in java_pattern:
+        return java_pattern, flags
+
+    extra = 0
+
+    def _collect(m):
+        nonlocal extra
+        for letter in m.group(1):
+            extra |= _FLAG_LETTER[letter]
+        return ""
+
+    new_pattern = _INLINE_GLOBAL_FLAG_RE.sub(_collect, java_pattern)
+    return new_pattern, flags | extra
+
+
 def replace_all(text: str, java_pattern: str, java_replacement: str, flags: int = 0) -> str:
     """Equivalent of Java ``text.replaceAll(java_pattern, java_replacement)``."""
     repl = convert_replacement(java_replacement)
-    return re.sub(java_pattern, repl, text, count=0, flags=flags)
+    pattern, flags = _hoist_inline_global_flags(java_pattern, flags)
+    return re.sub(pattern, repl, text, count=0, flags=flags)
 
 
 def replace_first(text: str, java_pattern: str, java_replacement: str, flags: int = 0) -> str:
     """Equivalent of Java ``text.replaceFirst(java_pattern, java_replacement)``."""
     repl = convert_replacement(java_replacement)
-    return re.sub(java_pattern, repl, text, count=1, flags=flags)
+    pattern, flags = _hoist_inline_global_flags(java_pattern, flags)
+    return re.sub(pattern, repl, text, count=1, flags=flags)
 
 
 def matches(text: str, java_pattern: str, flags: int = 0) -> bool:
     """Equivalent of Java ``text.matches(java_pattern)`` (whole-string anchor)."""
-    return re.fullmatch(java_pattern, text, flags=flags) is not None
+    pattern, flags = _hoist_inline_global_flags(java_pattern, flags)
+    return re.fullmatch(pattern, text, flags=flags) is not None
 
 
 def find(text: str, java_pattern: str, flags: int = 0) -> bool:
     """Equivalent of Java ``Matcher.find()``: is the pattern present anywhere?"""
-    return re.search(java_pattern, text, flags=flags) is not None
+    pattern, flags = _hoist_inline_global_flags(java_pattern, flags)
+    return re.search(pattern, text, flags=flags) is not None

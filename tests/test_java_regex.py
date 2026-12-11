@@ -121,3 +121,19 @@ def test_regexp_replace_regex_rule():
 def test_matches_whole_string():
     assert jr.matches("abc.py", r"[\s\S]*/+abc.py") is False
     assert jr.matches("x/abc.py", r"[\s\S]*/+abc.py") is True
+
+
+def test_mid_pattern_global_inline_flag_is_hoisted():
+    # Java allows (?i) mid-pattern; Python >=3.11 raises re.error unless it is at
+    # position 0. The compat layer must lift it into flags so these rules (e.g. the
+    # DSN-name config patterns) work on every supported interpreter, 3.8..3.12.
+    assert jr.replace_all("x='VerticaDM'", "'(?i)VerticaDM'", "'HDC'") == "x='HDC'"
+    assert jr.replace_all("x='verticadm'", "'(?i)VerticaDM'", "'HDC'") == "x='HDC'"
+    # case-sensitive (no flag) must still NOT match a different case
+    assert jr.replace_all("x='verticadm'", "'VerticaDM'", "'HDC'") == "x='verticadm'"
+    # find / matches honour the hoisted flag too
+    assert jr.find("abc VERTICADM def", "(?i)verticadm") is True
+    assert jr.matches("VERTICADM", "(?i)verticadm") is True
+    # a scoped group (?i:...) and lookahead (?=...) must be left untouched
+    assert jr.find("AbC", "(?i:abc)") is True
+    assert jr.find("abcd", "abc(?=d)") is True

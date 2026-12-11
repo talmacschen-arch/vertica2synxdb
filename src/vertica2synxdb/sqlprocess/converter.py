@@ -556,3 +556,382 @@ def _remap_comment_column_projection_to_table(ddl_objs: List) -> None:
             if cc_schema_table.lower() == proj_name.lower():
                 if proj_table and cc_schema_table.lower() != proj_table.lower():
                     cc.adjust_schema_table_name(proj_table)
+
+
+# --------------------------------------------------------------------------- #
+# python-script conversion (M9)                                               #
+#                                                                             #
+# Ported from SQLConverter.getTableNames / getVarDef /                        #
+# doSchemaMapConversionOnPythonStmt / doPythonElementConversion /             #
+# doPythonExtraConversion / doExtraDropPartitionChangeConversion.             #
+# Behaviour (including quirks) is kept identical to the Java original; see     #
+# the per-function notes.                                                     #
+# --------------------------------------------------------------------------- #
+def _dbg_tn(ctx: JobContext, fmt: str, *args) -> None:
+    if ctx.debug_table_name:
+        log_utility.print_run_info_f(fmt, *args)
+
+
+def _java_split(text: str, sep: str) -> List[str]:
+    """Mimic Java ``String.split(literalSep, 0)``: split, then drop *trailing*
+    empty strings. (Python's ``str.split`` keeps them.) For an all-empty result
+    Java still returns a single ``""`` element, so that case is preserved too.
+    """
+    parts = text.split(sep)
+    while len(parts) > 1 and parts[-1] == "":
+        parts.pop()
+    return parts
+
+
+# --------------------------------------------------------------------------- #
+# getTableNames: scan SQL text, record create-table and from/into/join tables #
+# into ctx. Void (mutates ctx.all_create_table_names / all_data_table_names). #
+# --------------------------------------------------------------------------- #
+def get_table_names(stmts: List[str], ctx: JobContext) -> None:
+    _dbg_tn(ctx, "getTableNames, input stmts [%s]\n", "\n".join(stmts))
+
+    for stmt in stmts:
+        _dbg_tn(ctx, "getTableNames, one input stmt [%s]\n", stmt)
+
+        # keep newlines so '--' comments can be skipped up to the next line
+        collapsed = java_regex.replace_all(stmt.replace(",", " "), r"[ \f\t]+", " ")
+        words = _java_split(collapsed, " ")
+
+        _dbg_tn(ctx, "words: [%s]\n", "|".join(words))
+
+        n = len(words)
+        i = 0
+        while i < n:
+            cur = words[i]
+
+            # SQL inline comment: skip words up to (and including) one ending in '\n'
+            if cur.startswith("--"):
+                j = i
+                while j < n and not words[j].endswith("\n"):
+                    j += 1
+                if j >= n:
+                    break
+                j += 1
+                i = j
+                continue
+
+            if cur.lower() == "create":
+                # create table <name>
+                if (i + 2) < n and words[i + 1].lower() == "table":
+                    create_table_name = words[i + 2]
+                    if create_table_name.startswith("--"):
+                        j = i + 2
+                        while j < n and not words[j].endswith("\n"):
+                            j += 1
+                        if j >= n:
+                            break
+                        j += 1
+                        create_table_name = words[j]
+                        i = j + 1
+                    else:
+                        i = i + 2 + 1
+                    _dbg_tn(ctx, "Save create table name, [%s] \n", create_table_name)
+                    ctx.add_one_create_table_name(create_table_name)
+                    continue
+
+                # create local temporary table <name>
+                if ((i + 4) < n
+                        and words[i + 1].lower() == "local"
+                        and words[i + 2].lower() == "temporary"
+                        and words[i + 3].lower() == "table"):
+                    create_table_name = words[i + 4]
+                    if create_table_name.startswith("--"):
+                        j = i + 4
+                        while j < n and not words[j].endswith("\n"):
+                            j += 1
+                        if j >= n:
+                            break
+                        j += 1
+                        create_table_name = words[j]
+                        i = j + 1
+                    else:
+                        i = i + 4 + 1
+                    _dbg_tn(ctx, "Save create local temporary table name, [%s] \n", create_table_name)
+                    ctx.add_one_create_table_name(create_table_name)
+                    continue
+
+            cur_l = cur.lower()
+            if (cur_l == "from" or cur_l == "into" or cur_l.endswith("*/into")
+                    or cur_l.endswith("*/from") or cur_l == "join"
+                    or cur_l.endswith("*/join")):
+                data_table_name = words[i + 1]
+
+                if data_table_name.startswith("--"):
+                    j = i + 1
+                    while j < n and not words[j].endswith("\n"):
+                        j += 1
+                    if j >= n:
+                        break
+                    j += 1
+                    data_table_name = words[j]
+                    i = j + 1
+                else:
+                    i = i + 1 + 1
+
+                stripped = re.sub(r"[ \f\t\v]+", "", data_table_name)
+                if (data_table_name.strip().lower() != "dual"
+                        and "(" not in data_table_name
+                        and stripped != ""):
+                    # xx.yy, zz: ignore bare names (no schema qualifier)
+                    if "." in data_table_name:
+                        cleaned = java_regex.replace_first(
+                            java_regex.replace_first(data_table_name, r"\).*", ""), r"--.*", "")
+                        _dbg_tn(ctx, "Save data table name, [%s], from [%s] \n", cleaned, data_table_name)
+                        ctx.add_one_data_table_name(cleaned)
+                else:
+                    if "%" in data_table_name:
+                        var_name = re.sub(r"\s", "", data_table_name).strip()
+                        ctx.add_one_data_table_name(var_name)
+                continue
+
+            i += 1
+
+
+def get_var_def(var: str, stmts: List[str], ctx: JobContext) -> str:
+    _dbg_tn(ctx, "getVarDef, var [%s], input stmts [%s]\n", var, "\n".join(stmts))
+
+    var_name = java_regex.replace_first(
+        java_regex.replace_first(var, r".*%\s*\(", ""), r"\).*", "")
+
+    var_def = r"\s*%s\s*=.*" % var_name
+    var_def_header = r"\s*%s\s*=" % var_name
+
+    _dbg_tn(ctx, "getVarDef, search [%s]\n", var_def)
+
+    for stmt in stmts:
+        if java_regex.matches(stmt, var_def):
+            def_ = (java_regex.replace_all(stmt, var_def_header, "")
+                    .replace('"', "").replace("'", "").strip())
+            _dbg_tn(ctx, "getVarDef, search [%s], result [%s] \n", var_def, def_)
+            return def_
+
+    _dbg_tn(ctx, "getVarDef, search [%s], not find \n", var_def)
+    return ""
+
+
+# --------------------------------------------------------------------------- #
+# schema map on python stmts (uses schema_table_name_map, keyed by warehouse)  #
+# --------------------------------------------------------------------------- #
+def do_schema_map_conversion_on_python_stmt(stmts: List[str], ctx: JobContext) -> List[str]:
+    _dbg(ctx, "doSchemaMapConversionOnPythonStmt, input stmts [%s]\n", "\n".join(stmts))
+
+    if not _is_true(ctx.do_schema_map_of_script):
+        log_utility.print_run_info_f(
+            "doSchemaMapConversionOnPythonStmt, schema map configuration is false, just return.\n")
+        return stmts
+
+    converted = [do_schema_map_conversion_one_stmt_on_python_stmt(s, ctx) for s in stmts]
+    _dbg(ctx, "doSchemaMapConversionOnPythonStmt, output stmts [%s]\n", "\n".join(converted))
+    return converted
+
+
+def do_schema_map_conversion_one_stmt_on_python_stmt(stmt: str, ctx: JobContext) -> str:
+    schema_table_name_map = (ctx.schema_table_name_map or {}).get(ctx.source_warehouse)
+
+    if schema_table_name_map is None:
+        log_utility.print_run_info_f(
+            "doSchemaMapConversionOneStmtOnPythonStmt, no schema map configured for "
+            "source warehouse [%s] \n", ctx.source_warehouse)
+        return stmt
+
+    pre_stmt = stmt
+    for schema_table_name, target_schema in schema_table_name_map.items():
+        schema = schema_table_name.split(".")[0]
+        table = schema_table_name.split(".")[1]
+
+        from1 = r"(?i)([^\w]+)(%s)\.(%s)([^\w]+)" % (schema, table)
+        to1 = "$1%s.$3$4" % target_schema
+        stmt_new = java_regex.replace_all(pre_stmt, from1, to1)
+
+        from2 = r"(?i)([^\w]+)(%s)\.(%s)$" % (schema, table)
+        to2 = "$1%s.$3" % target_schema
+        stmt_new2 = java_regex.replace_all(stmt_new, from2, to2)
+
+        pre_stmt = stmt_new2
+
+    return pre_stmt
+
+
+# --------------------------------------------------------------------------- #
+# python-element conversion (import/variable/DSN/function renames + connection #
+# normalisation to the gethdConn() form)                                      #
+# --------------------------------------------------------------------------- #
+_PYTHON_ELEMENT_TYPES = ("import-name", "variable-name", "DSN-name", "python-function")
+
+
+def do_python_element_conversion(input_file_name: str, stmts: List[str], ctx: JobContext) -> List[str]:
+    log_utility.print_run_info_f(
+        "Python self-code convert [%s]\n", ",".join(_PYTHON_ELEMENT_TYPES))
+
+    python_elements = ctx.python_elements or {}
+
+    # adjust target DSN to the account-specific one, when configured
+    to_new = ctx.dest_dsn_name
+    if string_utility.is_not_empty_string(to_new):
+        for one_element in python_elements.get("DSN-name", []):
+            one_element["to"] = "'%s'" % to_new
+
+    converted: List[str] = []
+    for stmt in stmts:
+        pre_stmt = stmt
+        for one_type in _PYTHON_ELEMENT_TYPES:
+            for one_element in python_elements.get(one_type, []):
+                from_ = one_element["from"]
+                to = one_element["to"]
+                match_type = one_element["match-type"]
+                if match_type.lower() == "string":
+                    pre_stmt = pre_stmt.replace(from_, to)
+                elif match_type.lower() == "regex":
+                    pre_stmt = java_regex.replace_all(pre_stmt, from_, to)
+                else:
+                    raise ValueError("Invalid match-type, config [%s]" % one_element)
+        converted.append(pre_stmt)
+
+    # --- determine whether the script already opens a connection, and collect
+    #     the DSN value-variable names used in Exe()/QueryAll() calls -----------
+    has_task_position_before_try = False
+    has_reached_try = False
+    has_get_connection = False
+    dsn_val_names = set()
+
+    for one_stmt in converted:
+        if one_stmt.strip().startswith("#"):
+            continue
+        if "gethdConn" in one_stmt:
+            has_get_connection = True
+            break
+        if java_regex.matches(one_stmt.strip(), r"try:\s*"):
+            has_reached_try = True
+            continue
+        if "taskPosition" in one_stmt and not has_reached_try:
+            has_task_position_before_try = True
+            continue
+        if "Exe(" in one_stmt or "QueryAll(" in one_stmt:
+            items = one_stmt.split(",")
+            if len(items) != 5:
+                raise ValueError(
+                    "Invalid python codeline [%s], ',' number is not 4." % one_stmt)
+            one_dsn = items[2].strip()
+            if "vertica" in one_dsn.lower() or "hd" in one_dsn.lower():
+                dsn_val_names.add(one_dsn)
+
+    if has_get_connection:
+        _dbg(ctx, "File does have gethdConn, file [%s]\n", input_file_name)
+        return converted
+    _dbg(ctx, "File does not have gethdConn, dsnValNames [%s], file [%s]\n",
+         dsn_val_names, input_file_name)
+
+    # --- rewrite: insert conn=""/gethdConn(), and route Exe()/QueryAll() to conn
+    get_conn_added = False
+    converted2: List[str] = []
+    for one_stmt in converted:
+        if one_stmt.strip().startswith("#"):
+            converted2.append(one_stmt)
+            continue
+
+        if java_regex.matches(one_stmt.strip(), r"try:\s*"):
+            if not has_task_position_before_try:
+                converted2.append('taskPosition=""')
+            converted2.append('conn=""')
+            converted2.append(one_stmt)
+            continue
+
+        line_processed = False
+        for dsn_val_name in dsn_val_names:
+            if (dsn_val_name != ""
+                    and ("%s=" % dsn_val_name) in re.sub(r"\s+", "", one_stmt)):
+                heading_spaces = java_regex.replace_first(one_stmt, "%s.*" % dsn_val_name, "")
+                items = one_stmt.split("=")
+                if not get_conn_added:
+                    if len(items) != 2:
+                        raise ValueError(
+                            "Invalid python codeline [%s], ',' number is not 2." % one_stmt)
+                    converted2.append(heading_spaces + "hdRP=%s" % items[1])
+                    converted2.append(
+                        heading_spaces + "conn=gethdConn(name,hdRP,conn,dates,taskPosition)")
+                    get_conn_added = True
+                else:
+                    converted2.append(heading_spaces + "hdRP=%s" % items[1])
+                line_processed = True
+                break
+
+        if line_processed:
+            continue
+
+        if "Exe(" in one_stmt or "QueryAll(" in one_stmt:
+            line_processed = False
+            for dsn_val_name in dsn_val_names:
+                if dsn_val_name in one_stmt:
+                    converted2.append(one_stmt.replace(dsn_val_name, "conn"))
+                    line_processed = True
+                    break
+            if not line_processed:
+                converted2.append(one_stmt)
+        else:
+            converted2.append(one_stmt)
+
+    return converted2
+
+
+def do_python_extra_conversion(input_file_name: str, stmts: List[str], ctx: JobContext) -> List[str]:
+    _dbg(ctx, "doPythonExtraConversion, input: \n [%s] \n", "\n".join(stmts))
+
+    converted: List[str] = []
+    for one_stmt in stmts:
+        if one_stmt.strip().startswith("#"):
+            converted.append(one_stmt)
+            continue
+
+        if "MySql_csapdmcfg" in one_stmt and "Exe(" in one_stmt:
+            heading_space = java_regex.replace_all(one_stmt, r"\w+.*", "")
+            converted.append(heading_space + 'alert_conn=""')
+            converted.append(
+                heading_space
+                + "alert_conn=gethdConn(name, 'MySql_csapdmcfg', alert_conn, dates, taskPosition)")
+            converted.append(
+                heading_space + "hdExe(hdsql, name, alert_conn, dates, taskPosition)")
+        else:
+            converted.append(one_stmt)
+
+    _dbg(ctx, "doPythonExtraConversion, output: \n [%s] \n", "\n".join(converted))
+    return converted
+
+
+def do_extra_drop_partition_change_conversion(
+        input_file_name: str, stmts: List[str], ctx: JobContext) -> List[str]:
+    _dbg(ctx, "doExtraDropPartitionChangeConversion, input: \n [%s] \n", "\n".join(stmts))
+
+    converted: List[str] = []
+    for one_stmt in stmts:
+        if one_stmt.strip().startswith("#"):
+            converted.append(one_stmt)
+            continue
+
+        if "drop_partition" in one_stmt:
+            inner = one_stmt[one_stmt.index("'''") + 3: one_stmt.rindex("'''")]
+            drop_part_param = inner[inner.index("(") + 1: inner.rindex(")")]
+            params = drop_part_param.split(",")
+            if len(params) != 2:
+                raise ValueError("invalid drop_partition stmt: " + one_stmt)
+            table_name = params[0].strip().replace("'", "")
+            partition_value = params[1].strip().replace("'", "")
+
+            generated_trunc = "alter table %s truncate partition p_%s" % (
+                table_name, partition_value)
+
+            output_add_partition = one_stmt.replace("drop_partition", "add_partition")
+            output_trunc_partition = (
+                one_stmt[0: one_stmt.index("'''") + 3] + generated_trunc + " '''% vars())")
+
+            converted.append(output_add_partition)
+            converted.append(output_trunc_partition)
+        else:
+            converted.append(one_stmt)
+
+    _dbg(ctx, "doExtraDropPartitionChangeConversion, output: \n [%s] \n", "\n".join(converted))
+    return converted
