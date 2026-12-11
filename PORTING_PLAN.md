@@ -299,7 +299,11 @@ real Vertica/SynxDB is required before marking it done.
     `-P null='\N'`; license-only stderr tolerated) → load via COPY FROM/gpfdist. HDFS
     `EXPORT TO PARQUET` on src + gphdfs PARQUET external table on dst (no gpfdist started
     for this way; no-leading-slash path) + `generate_hdfs_data_delete_cmd` — **PORT-ONLY,
-    not live-tested** (no Hadoop here). Offline mode in `do_it` (single table; count local
+    not live-tested** (no Hadoop here). **Mechanism note (see risk register #5):** the two
+    halves use different transports — src write-out is Vertica `EXPORT TO PARQUET` over
+    **webhdfs (HTTP)**, dst read-in is HashData via a **`datalake_fdw` (GPHDFS) external
+    table** over HDFS RPC. The dst `gphdfs` form only works on legacy GP targets; on
+    Cloudberry 2.5.5 / SynxDB 4.x it must be `datalake_fdw` (adaptation pending). Offline mode in `do_it` (single table; count local
     file lines; clean; load pre-exported files; multi-table rejected). context +8 getters
     (hdfs_*, source_user/source_pwd). 6 new wiring tests replaced the 3 "not implemented"
     stubs; suite **232 passed**. **vsql path live-tested V25→SynxDB 4.5** (`live_smoke_m7c.py`):
@@ -391,13 +395,29 @@ real Vertica/SynxDB is required before marking it done.
 3. **H2 system db** — Java-only embedded DB; replaced in M4 (sqlite / psycopg2;
    h2 rejected). ✅ decision landed and the **psycopg2 system-db path is live-
    verified** (M4 smoke); a real opengauss-server smoke is still untested.
-5. **HDFS data path uses gphdfs, target has only datalake_fdw** — the M7c HDFS read
-   emits a `gphdfs://` PARQUET external table, but the live target (Apache Cloudberry
-   2.5.5 / Lightning 2.5.5, `192.168.195.236`) ships **no gphdfs**, only `datalake_fdw`
-   1.0. HDFS env is available (`10.14.3.201`, simple auth, NameNode active). To run the
-   HDFS path on this target the dst read must move to `datalake_fdw` (design change);
-   the source Vertica `EXPORT TO PARQUET`→HDFS connectivity is also unverified.
-   **Deferred by user 2026-12-11** — HDFS stays gphdfs port-only; revisit at M11.
+5. **HDFS data path — the two halves use DIFFERENT transports (key principle).**
+   The HDFS "way" is a round trip with asymmetric mechanisms:
+   - **Source write-out: Vertica `EXPORT TO PARQUET` uses webhdfs (HTTP).** Vertica's
+     `hdfs://host:port` connector talks **webhdfs over HTTP**, not the HDFS RPC/IPC
+     port. Giving it the RPC port 9000 errors ("making an HTTP request to a Hadoop IPC
+     port"); it must be the namenode HTTP port (9870). A webhdfs *write* then 307-
+     redirects to a **datanode by its advertised hostname** (`10-14-3-201:9864`).
+   - **Target read-in: HashData/SynxDB imports via a `datalake_fdw` foreign table
+     (its "GPHDFS"/HDFS external table) using HDFS RPC/libhdfs**, reaching datanodes by
+     their `xferaddr` **IP** (`10.14.3.201:9866`).
+   **Live findings 2026-12-11** (env `10.14.3.201`, simple auth, NameNode 9870 active,
+   passwordless SSH): (a) the tool's current dst read emits `gphdfs://` PARQUET, but the
+   live target Apache Cloudberry 2.5.5 / Lightning 2.5.5 (`192.168.195.236`) has **no
+   gphdfs**, only `datalake_fdw` 1.0 — so dst read must move to `datalake_fdw`. The
+   datalake_fdw read was **live-proven** against the existing regression parquet
+   (`/user/hive/warehouse/test_db.db/parquet_snappy_test/`): `count=100, sum(id)=5050,
+   sum(amount)=40661.50`. (b) the **Vertica `EXPORT TO PARQUET` write-out is infra-
+   blocked FROM THIS Vertica**: webhdfs redirects writes to the datanode **hostname**
+   `10-14-3-201`, which the Vertica K8s CE pod cannot resolve → the export hangs. This
+   is a Hadoop/DNS/pod-networking issue, not a code defect, so the **full round-trip
+   e2e cannot be live-proven from this environment** even after the datalake_fdw dst-
+   read adaptation. (datalake_fdw works because it uses RPC + datanode IP, not the
+   webhdfs hostname redirect.)
 4. **regex rules (94, not 135)** — Java `$1` + Java regex syntax vs Python
    `\g<1>`/`re`. Compat layer done (M1); engine done (M5) with per-converter
    fixtures from `config/v2h.json`. Still open: whole-file `.expect`-corpus
