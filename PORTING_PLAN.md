@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 8 / 12 — M0–M7 merged to main. M8 (data comparison) ✅ code-complete + live-verified: 257 passed (232 M0–M7 + 25 M8) and a live Vertica+SynxDB smoke passed (identical→PASS, perturbed→FAIL). On branch `feat/m8-data-comparison`, awaiting push + PR.**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main (HEAD `e9f4703`). Only M11 (live-DB e2e validation) remains ⬜. Default suite 301 passed; the 12-scenario real-corpus regression (`V2H_CORPUS=1`) ran 12/12 byte-exact. Live infra is in place (source Vertica 25.3 CE, target Cloudberry/Lightning 2.5.5, HDFS round-trip) — M11 is not env-blocked; see risk register §5.**
 
 ---
 
@@ -34,12 +34,13 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ merged | 2026-12-10 | PR #10 |
 | &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ merged | 2026-12-10 | PR #11 |
 | &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ merged | 2026-12-10 | PR #12 (`800a746`) |
-| M8 | data comparison | ✅ | 2026-12-11 | `feat/m8-data-comparison` (257 passed + live smoke; awaiting push/PR) |
-| M9 | application (python) migration | ✅ | 2026-12-11 | M9a PR #15 (merged) + M9b |
+| &nbsp;&nbsp;↳ M7c-HDFS | HDFS dst-read gphdfs→datalake_fdw revisit + live round-trip e2e (5/5 exact) | ✅ merged | 2026-12-11 | PR #14 (`ee1e9b0`) |
+| M8 | data comparison | ✅ merged | 2026-12-11 | PR #13 (`5644f55`); 257 passed + live smoke (identical→PASS, perturbed→FAIL) |
+| M9 | application (python) migration | ✅ merged | 2026-12-11 | M9a PR #15 + M9b PR #16 |
 | &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ merged | 2026-12-11 | PR #15 (merged) |
-| &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ code-complete + corpus-verified | 2026-12-11 | `feat/m9b-python-job` (284 passed) |
-| M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | ✅ | 2026-12-11 | PR #17 (merged) |
-| M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | 🔵 | 2026-12-11 | `feat/e2e-test-assets` |
+| &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ merged | 2026-12-11 | PR #16 (284 passed) |
+| M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | ✅ merged | 2026-12-11 | PR #17 (merged) |
+| M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | ✅ merged | 2026-12-11 | PR #18 (`e9f4703`); default 301 passed |
 | M11 | e2e validation vs original corpus (live DB) | ⬜ | — | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
