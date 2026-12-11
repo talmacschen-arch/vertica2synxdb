@@ -542,6 +542,29 @@ class JobContext:
     def get_output_folder_python(self) -> str:
         return self._rooted(self.output_folder_python, self.extra_leaf_sub_dir)
 
+    # python-migration job parameters (fields already populated by the M3b CLI);
+    # these thin getters are consumed by ApplicationPythonMigrationJob (M9b).
+    def get_manual_python_dir(self) -> Optional[str]:
+        return self.manual_python_dir
+
+    def get_include_python(self) -> Optional[str]:
+        return self.include_python
+
+    def get_python_lib_file_path(self) -> Optional[str]:
+        return self.python_lib_file_path
+
+    def get_create_link_to_python_lib_file_path(self) -> Optional[str]:
+        return self.create_link_to_python_lib_file_path
+
+    def get_do_schema_map_of_script(self) -> Optional[str]:
+        return self.do_schema_map_of_script
+
+    def get_job_sub_type(self) -> Optional[str]:
+        return self.job_sub_type
+
+    def is_behavior_option_python_conversion_change_drop_partition(self) -> bool:
+        return bool(self.behavior_option_python_conversion_change_drop_partition)
+
     def get_input_folder_test_data(self) -> str:
         return self._rooted(self.input_folder_test_data)
 

@@ -51,7 +51,9 @@ class CreateTemporaryTableDDL(DDLObj):
         m = _NAME.search(stmt)
         if m:
             self.schema_table_name = m.group(1)
-        # NOTE: Java also calls ctx.addOneCreateTableStmt(stmt) -> deferred to M7.
+        # Java records the raw stmt here (CreateTemporaryTableDDL.java:93), used by
+        # doFunctionConversion's check-column-datatype cast rewrite. Needed by M9b.
+        self.ctx.add_one_create_table_stmt(stmt)
 
     def convert(self):
         ctx = self.ctx

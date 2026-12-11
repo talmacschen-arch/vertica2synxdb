@@ -305,7 +305,11 @@ def do_null_processing(stmts: List[str], ctx: JobContext) -> List[str]:
     converted: List[str] = []
     for stmt in stmts:
         new_lines: List[str] = []
-        for one_line in stmt.split("\n"):
+        # Java ``stmt.split("\n")`` drops the trailing empty string; Python's keeps
+        # it, which together with the ``+= "\n"`` re-add below would double the
+        # trailing newline (surfaced by the python-script corpus). _java_split
+        # reproduces Java's trailing-empty drop.
+        for one_line in _java_split(stmt, "\n"):
             one_line_new = one_line
             if "null::" in one_line:
                 m = re.search(_NULL_PATTERN, one_line, re.IGNORECASE)

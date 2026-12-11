@@ -79,8 +79,11 @@ class CreateTableDDL(DDLObj):
         else:
             raise ValueError(
                 "Invalid create table statement, table name not found, stmt [%s]" % stmt)
-        # NOTE: Java also calls ctx.addOneCreateTableStmt(stmt) here, consumed by
-        # SQLConverter.getTableNames (table-name extraction) -> deferred to M7.
+        # Java records the raw create-table stmt here (CreateTableDDL.java:102);
+        # SQLConverter.doFunctionConversion's check-column-datatype path
+        # (_find_and_process_way2) looks up a column's declared type in these to
+        # decide casts like `0::bigint` vs `0::varchar`. Needed by the python job.
+        self.ctx.add_one_create_table_stmt(stmt)
 
     def convert(self):
         ctx = self.ctx

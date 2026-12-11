@@ -35,9 +35,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ merged | 2026-12-10 | PR #11 |
 | &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ merged | 2026-12-10 | PR #12 (`800a746`) |
 | M8 | data comparison | ✅ | 2026-12-11 | `feat/m8-data-comparison` (257 passed + live smoke; awaiting push/PR) |
-| M9 | application (python) migration | 🔵 (split M9a/M9b) | — | — |
-| &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ code-complete | 2026-12-11 | `feat/m9a-python-converters` (275 passed) |
-| &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + full `.expect` corpus regression (all modes) | ⬜ | — | — |
+| M9 | application (python) migration | ✅ | 2026-12-11 | M9a PR #15 (merged) + M9b |
+| &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ merged | 2026-12-11 | PR #15 (merged) |
+| &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ code-complete + corpus-verified | 2026-12-11 | `feat/m9b-python-job` (284 passed) |
 | M10 | remaining jobs + entrypoint | ⬜ | — | — |
 | M11 | e2e validation vs original corpus | ⬜ | — | — |
 
@@ -395,14 +395,36 @@ real Vertica/SynxDB is required before marking it done.
   block extraction + the exact `.expect` bytes, incl. schema-map on/off, tablename,
   manual-work, change-drop-partition, no-collateC, subdirs, 2-DSN) is **M9b**.
 
-#### M9b — ApplicationPythonMigrationJob + corpus regression ⬜
-- **Java source:** `ApplicationPythonMigrationJob` (incl.
-  `extractSQLThenConvert_generalWay`, the `'''…'''` block scanner).
-- **Context getters still to add (consumed by the job):** `get_manual_python_dir`,
-  `get_include_python`, `get_python_lib_file_path`,
-  `get_create_link_to_python_lib_file_path`, `get_do_schema_map_of_script`,
-  `get_job_sub_type` — all thin wrappers over fields the M3b CLI already populates.
-- **Acceptance:** per-mode diff against every `python_script/**/*.expect`.
+#### M9b — ApplicationPythonMigrationJob + corpus regression ✅ (corpus-verified)
+- **Ported:** `ApplicationPythonMigrationJob` →
+  `migrate/application/python/application_python_migration_job.py` (the `doIt`
+  driver + `extractSQLThenConvert_generalWay`, the `'''…'''` block scanner), plus
+  the 6 thin job-facing ctx getters (`get_manual_python_dir`/`get_include_python`/
+  `get_python_lib_file_path`/`get_create_link_to_python_lib_file_path`/
+  `get_do_schema_map_of_script`/`get_job_sub_type`).
+- **Two faithful-port gaps the corpus exposed and this PR fixes** (both were
+  latent before M9b):
+  1. `CreateTableDDL.parse` / `CreateTemporaryTableDDL.parse` did **not** call
+     `ctx.add_one_create_table_stmt(stmt)` (the M6a port left a TODO). Without it
+     `doFunctionConversion`'s check-column-datatype cast rewrite can't find a
+     column's declared type, so `0::bigint` casts silently fell back to
+     `0::varchar`. Added, matching Java (CreateTableDDL.java:102 / :93).
+  2. `do_null_processing` used Python `str.split("\n")` (keeps the trailing empty)
+     then re-added `"\n"`, doubling a trailing newline → a spurious blank line in
+     the output. Fixed to use `_java_split` (Java `split(sep,0)` drops the trailing
+     empty).
+- **Acceptance — DONE.** Ran the job locally against the on-box Java fixtures +
+  real customer config (`v2h-current.json` + the 3694-entry `模型归属…csv`), per
+  the Java e2e scripts. **12/12 scenarios byte-exact** vs the `.expect` corpus:
+  schema / no-schema-table-mapping / without-getConnection / 2-DSN / with-getConnection
+  / subdir / subsubdir / sp_plain / no-collateC / change-drop-partition / tablename /
+  manual. That corpus + config are customer-sensitive and are **not** committed to
+  this public repo; committed tests are `tests/test_python_job.py` (synthetic,
+  CI-runnable) + the M9a converter units. Full suite **284 passed**.
+- **M10 wiring note:** the job needs `ctx.verify_and_save_schema_name_map()` to be
+  called once after config load (Java `Vertica2Hashdata.java:283`); it is not yet
+  wired into `cli.process` — do it at M10 (the central dispatcher), alongside
+  `JobType.APPLICATION_PYTHON_MIGRATION_JOB → ApplicationPythonMigrationJob`.
 
 ### M10 — Remaining jobs + entrypoint ⬜
 - **Java sources:** `query/QueryJob`, `transfer/TransferJob`, `testdata/*`,
