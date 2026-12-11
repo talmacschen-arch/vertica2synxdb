@@ -76,15 +76,19 @@ def _read_compare_row_value(cur, query_result_col_number: int) -> str:
 
     Reads columns ``0..query_result_col_number-1`` of the first row and comma-joins
     their string forms. No row -> "" (Java's ``while(next())`` simply not entered).
-    SQL NULL -> ``None`` (as JDBC ``getString`` -> null); a NULL propagates into the
-    join exactly as the Java null would, surfacing as a caught error upstream.
+    SQL NULL -> the literal string ``"null"``, faithful to Java: ``getString`` on a
+    SQL NULL returns Java ``null``, and ``someString + null`` yields the four
+    characters ``null``. This matters for an empty table, where aggregates like
+    ``sum(length(col))`` are NULL on both sides: both sides join to the identical
+    ``"...,null,..."`` string and the comparison PASSES (Python ``str + None`` would
+    instead raise ``TypeError`` and wrongly FAIL — the bug this port originally had).
     """
     row = cur.fetchone()
     value = ""
     if row is not None:
         for l in range(query_result_col_number):
             one_value = row[l]
-            one_value_str = None if one_value is None else str(one_value)
+            one_value_str = "null" if one_value is None else str(one_value)
             if value == "":
                 value = one_value_str
             else:
