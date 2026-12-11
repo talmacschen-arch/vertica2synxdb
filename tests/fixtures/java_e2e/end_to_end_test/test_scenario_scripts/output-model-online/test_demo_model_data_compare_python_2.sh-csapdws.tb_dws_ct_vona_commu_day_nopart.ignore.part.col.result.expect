@@ -1,0 +1,68 @@
+d csapXXX.tb_dws_ct_vona_commu_day_nopart
+       Append-Only Table "csapxxx.tb_dws_ct_vona_commu_day_nopart"
+          Column          |          Type           |     Modifiers      
+--------------------------+-------------------------+--------------------
+ statis_date              | character varying(8)    | collate C not null
+ belong_prov_code         | character varying(10)   | collate C
+ belong_area_code         | character varying(10)   | collate C
+ level_id                 | character varying(60)   | collate C
+ brand_id                 | character varying(50)   | collate C
+ phone_num                | character varying(19)   | collate C
+ hour_id                  | character varying(2)    | collate C
+ prov_code                | character varying(10)   | collate C
+ area_code                | character varying(10)   | collate C
+ intr_id                  | character varying(10)   | collate C
+ ext_id                   | character varying(10)   | collate C
+ ext_type                 | character varying(100)  | collate C
+ ext_name                 | character varying(300)  | collate C
+ call_id                  | character varying(100)  | collate C
+ call_dst_id              | character varying(50)   | collate C
+ call_dur_seconds         | bigint                  | 
+ call_start_time          | character varying(25)   | collate C
+ call_end_time            | character varying(25)   | collate C
+ panoramic_wav            | character varying(200)  | collate C
+ ab_plan                  | character varying(150)  | collate C
+ ab_version               | character varying(60)   | collate C
+ ab_test                  | character varying(20)   | collate C
+ if_sj                    | bigint                  | 
+ inter_idx                | character varying(30)   | collate C
+ if_voice                 | bigint                  | 
+ if_timeout               | bigint                  | 
+ if_nomatch               | bigint                  | 
+ if_busi                  | bigint                  | 
+ if_yz                    | bigint                  | 
+ flow_result              | character varying(300)  | collate C
+ par_busi_id              | character varying(10)   | collate C
+ par_busi_name            | character varying(300)  | collate C
+ busi_cengji_id           | character varying(8)    | collate C
+ busi_id                  | character varying(10)   | collate C
+ busi_name                | character varying(300)  | collate C
+ busi_jk_type             | character varying(11)   | collate C
+ if_busi_success          | bigint                  | 
+ interface_cnt            | bigint                  | 
+ interface_success_cnt    | bigint                  | 
+ if_satisfy_sms_send      | bigint                  | 
+ if_vaild_satisfy_reply   | bigint                  | 
+ if_vaild_reply           | bigint                  | 
+ if_my                    | bigint                  | 
+ if_bmy                   | bigint                  | 
+ reply_content            | character varying(2)    | collate C
+ if_unsatisfy_sms_send    | bigint                  | 
+ if_vaild_unsatisfy_reply | bigint                  | 
+ unsatisfy_reason         | character varying(2)    | collate C
+ if_busi_result_send      | bigint                  | 
+ if_handle_busi_succes    | bigint                  | 
+ inter_no                 | character varying(50)   | collate C
+ rec_text                 | character varying(6000) | collate C
+ if_busi_arrv             | bigint                  | 
+ if_first_trans           | bigint                  | 
+ if_handle_busi           | bigint                  | 
+ c1                       | character varying(80)   | collate C
+ c2                       | character varying(80)   | collate C
+ c3                       | character varying(80)   | collate C
+Compression Type: zstd
+Compression Level: 5
+Block Size: 1048576
+Checksum: t
+Distributed by: (statis_date, hour_id, call_dur_seconds, if_sj, if_voice, if_timeout, if_nomatch, if_busi)
+

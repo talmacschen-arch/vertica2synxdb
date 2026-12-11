@@ -1,0 +1,16 @@
+                                         Append-Only Columnar Table "csapxxx.tb_rp_ct_vona_busi_hand_succ_day3"
+    Column     |          Type          |     Modifiers      | Storage  | Stats target | Compression Type | Compression Level | Block Size | Description 
+---------------+------------------------+--------------------+----------+--------------+------------------+-------------------+------------+-------------
+ statis_month  | character varying(8)   | collate C not null | extended |              | zstd             | 5                 | 1048576    | 
+ distinct_id   | character varying(100) | collate C          | extended |              | zstd             | 5                 | 1048576    | 
+ call_id       | character varying(40)  | collate C          | extended |              | zstd             | 5                 | 1048576    | 
+ begin_play    | character varying(20)  | collate C          | extended |              | zstd             | 5                 | 1048576    | 
+ business_name | character varying(150) | collate C          | extended |              | zstd             | 5                 | 1048576    | 
+ par_busi_name | character varying(240) | collate C          | extended |              | zstd             | 5                 | 1048576    | 
+Checksum: t
+Child tables: csapxxx.tb_rp_ct_vona_busi_hand_succ_day3_1_prt_p_202309,
+              csapxxx.tb_rp_ct_vona_busi_hand_succ_day3_1_prt_p_202310
+Distributed by: (statis_month)
+Partition by: (statis_month)
+Options: appendonly=true, orientation=column, compresstype=zstd, compresslevel=5, blocksize=1048576
+

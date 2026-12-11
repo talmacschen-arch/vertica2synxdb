@@ -1,0 +1,19 @@
+d csapXXX.t_datasplit
+        Append-Only Table "csapxxx.t_datasplit"
+   Column    |            Type             | Modifiers 
+-------------+-----------------------------+-----------
+ statis_date | character varying(80)       | collate C
+ c2          | character varying(80)       | collate C
+ c3          | character varying(80)       | collate C
+ c4          | bigint                      | 
+ c_xx_1      | integer                     | 
+ c_xx_2      | timestamp without time zone | 
+ c_xx_3      | character varying           | 
+Compression Type: zstd
+Compression Level: 5
+Block Size: 1048576
+Checksum: t
+Number of child tables: 3 (Use \d+ to list them.)
+Distributed by: (c4, statis_date, c2, c3)
+Partition by: (statis_date)
+

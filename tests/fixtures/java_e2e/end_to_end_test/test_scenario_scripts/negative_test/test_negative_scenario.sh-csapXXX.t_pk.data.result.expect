@@ -1,0 +1,6 @@
+select count(*) from csapXXX.t_pk
+ count 
+-------
+     0
+(1 row)
+

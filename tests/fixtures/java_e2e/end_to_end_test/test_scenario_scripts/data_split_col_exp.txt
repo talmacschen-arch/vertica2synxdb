@@ -1,0 +1,1 @@
+minute(to_timestamp(c2, 'YYYYMMDD HH24:MI:SS'))
