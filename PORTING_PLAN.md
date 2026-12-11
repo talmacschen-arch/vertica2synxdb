@@ -297,13 +297,14 @@ real Vertica/SynxDB is required before marking it done.
     read path (migrate_one_split runs the `vsql` CLI as a subprocess that writes one
     file; escaping is done IN SQL via `get_escape_col_query_str`, not in Python; NULL via
     `-P null='\N'`; license-only stderr tolerated) → load via COPY FROM/gpfdist. HDFS
-    `EXPORT TO PARQUET` on src + gphdfs PARQUET external table on dst (no gpfdist started
-    for this way; no-leading-slash path) + `generate_hdfs_data_delete_cmd` — **PORT-ONLY,
-    not live-tested** (no Hadoop here). **Mechanism note (see risk register #5):** the two
-    halves use different transports — src write-out is Vertica `EXPORT TO PARQUET` over
-    **webhdfs (HTTP)**, dst read-in is HashData via a **`datalake_fdw` (GPHDFS) external
-    table** over HDFS RPC. The dst `gphdfs` form only works on legacy GP targets; on
-    Cloudberry 2.5.5 / SynxDB 4.x it must be `datalake_fdw` (adaptation pending). Offline mode in `do_it` (single table; count local
+    `EXPORT TO PARQUET` on src + PARQUET external table on dst (no gpfdist started
+    for this way) + `generate_hdfs_data_delete_cmd`. Originally landed gphdfs port-only;
+    **the dst read was moved to `datalake_fdw` and live round-trip e2e verified 2026-12-11**
+    (`feat/m7c-hdfs-datalake-fdw` — see risk register #5 for the full diagnosis + 4 fixes).
+    **Mechanism note:** the two halves use different transports — src write-out is Vertica
+    `EXPORT TO PARQUET` over **webhdfs (HTTP)**, dst read-in is HashData via a
+    **`datalake_fdw` foreign table** over HDFS RPC (Cloudberry 2.5.5 / SynxDB 4.x has no
+    gphdfs). Offline mode in `do_it` (single table; count local
     file lines; clean; load pre-exported files; multi-table rejected). context +8 getters
     (hdfs_*, source_user/source_pwd). 6 new wiring tests replaced the 3 "not implemented"
     stubs; suite **232 passed**. **vsql path live-tested V25→SynxDB 4.5** (`live_smoke_m7c.py`):
@@ -413,11 +414,63 @@ real Vertica/SynxDB is required before marking it done.
    (`/user/hive/warehouse/test_db.db/parquet_snappy_test/`): `count=100, sum(id)=5050,
    sum(amount)=40661.50`. (b) the **Vertica `EXPORT TO PARQUET` write-out is infra-
    blocked FROM THIS Vertica**: webhdfs redirects writes to the datanode **hostname**
-   `10-14-3-201`, which the Vertica K8s CE pod cannot resolve → the export hangs. This
-   is a Hadoop/DNS/pod-networking issue, not a code defect, so the **full round-trip
-   e2e cannot be live-proven from this environment** even after the datalake_fdw dst-
-   read adaptation. (datalake_fdw works because it uses RPC + datanode IP, not the
-   webhdfs hostname redirect.)
+   `10-14-3-201`, which the Vertica K8s CE pod could not resolve → the export hung. The
+   datanode IP `10.14.3.201:9864` is reachable (same IDC); only the name was missing.
+   **RESOLVED 2026-12-11**: added a CoreDNS `hosts` record `10.14.3.201 10-14-3-201`
+   (+ `fallthrough`) to the `coredns` ConfigMap in `kube-system` on the K8s master
+   `opm-k8snode-01` (ssh key `/root/id_rsa_IDC`; backup
+   `/root/coredns-backup-20261211-140127.yaml`; `reload` plugin auto-applied). After
+   that, **Vertica `EXPORT TO PARQUET` to `webhdfs://10.14.3.201:9870/...` succeeds**
+   (3 rows, 0.6s, parquet file verified on HDFS). So **both halves now work**: src
+   write-out (Vertica webhdfs) and dst read-in (datalake_fdw) — the full round-trip
+   e2e is achievable. (datalake_fdw never needed the name: it uses RPC + datanode IP.)
+   **IMPLEMENTED & live round-trip e2e PASSED 2026-12-11** (`feat/m7c-hdfs-datalake-fdw`,
+   `tests/live_smoke_m7c_hdfs.py`): dst read moved from `gphdfs` to `datalake_fdw`. The
+   gphdfs branch in `_load_with_gpfdist` is replaced by a `CREATE FOREIGN TABLE (LIKE
+   target) SERVER … OPTIONS (filePath, format 'parquet', compression, enableCache
+   'false')`; the shared FDW/SERVER/USER-MAPPING are created once in `do_it`
+   (`_ensure_datalake_fdw_objects`) before the concurrent split threads (per-split only
+   the uniquely-named foreign table, so no race). Four real issues the live e2e
+   surfaced (each fixed/flagged, all empirically confirmed — not assumed):
+   1. **Export row count**: `EXPORT TO PARQUET` returns a one-row "Rows Exported"
+      result set, NOT an update count, so `cursor.rowcount` stays -1 and `execute_new`
+      reported -1 → the tool treated a *successful* export as failed. Fix: new
+      `executor.execute_export_rows` fetches the count (Java JDBC `executeUpdate`
+      returned it directly — port-fidelity gap).
+   2. **`data_transfer_protocol 'false'`** is a REQUIRED server option for simple-auth
+      HDFS (matches the regression case); without it the segment's HDFS client fails
+      `hdfsOpenFile errno=5`.
+   3. **Read permission**: Vertica EXPORT writes parquet **mode 0660 owned by its HDFS
+      user** (e.g. `dbadmin`), so a datalake read as `gpadmin` has no permission →
+      `hdfsOpenFile errno=5`. Fix: `hdfs_read_user` ctx field (the user-mapping HDFS
+      identity), defaulting to the source (Vertica) user who owns the files. Proven:
+      read as `gpadmin` fails, as `dbadmin` succeeds.
+      **Two further HDFS-permission caveats — FLAGGED, not verified here (do not assume):**
+      - **(a) Export write permission on the target dir.** The export itself must be able
+        to WRITE the target HDFS directory as Vertica's HDFS identity. This box's e2e
+        wrote under `/test`, which happens to be world-writable (0777), so a *restricted*
+        export dir was never exercised. In production the export path (`hdfs_folder_root`
+        + the per-split subdir) must be writable by Vertica's HDFS user, or
+        `EXPORT TO PARQUET` fails before any datalake read happens. Not tested on a
+        non-0777 dir.
+      - **(b) Alternative to reading as the owner (not implemented).** Instead of
+        `hdfs_read_user` = the owner, the exported files could be made group/world-
+        readable so datalake can read as any user — e.g. set the HDFS write umask
+        (`fs.permissions.umask-mode`) so EXPORT writes 0644, or `chmod` the export dir
+        after the write via webhdfs `SETPERMISSION`. The tool deliberately takes the
+        read-as-owner route instead (one config value, no extra HDFS calls); this
+        alternative is recorded as an option, not coded or tested.
+   4. **Integer width (a cross-path FINDING, not a datalake bug)**: Vertica `INT` is
+      **64-bit** → parquet INT64. The foreign table is `(LIKE target)`, so the target
+      column type must be **bigint**; an `int4` target silently corrupts the binary read
+      (ids read as scrambled 0..4 instead of 1..5). Text/CSV paths are lenient; the
+      parquet binary path is NOT. Vertica meta already classifies int (OID 6) as
+      bigint-class, but the schema-migration DDL comes from Vertica `EXPORT_OBJECTS`
+      (emits `int`) + user convert rules — **those convert rules MUST map Vertica
+      int→bigint**, or every path loses fidelity and the parquet path corrupts. Proven:
+      `id int4` target → corrupt; `id bigint` target → exact 5/5 rows.
+   Live e2e result: Vertica EXPORT→HDFS→datalake_fdw→SynxDB, 5/5 rows exact across
+   bigint/varchar/numeric. 259 unit tests green.
 4. **regex rules (94, not 135)** — Java `$1` + Java regex syntax vs Python
    `\g<1>`/`re`. Compat layer done (M1); engine done (M5) with per-converter
    fixtures from `config/v2h.json`. Still open: whole-file `.expect`-corpus

@@ -171,6 +171,24 @@ class JobContext:
         self.hdfs_tabledata_clean_action: Optional[str] = None
         self.hdfs_tabledata_clean_user: Optional[str] = None
         self.hdfs_folder_root_cluster_name: Optional[str] = None
+        # datalake_fdw read-in (M7c revisit): the dst reads the exported parquet via a
+        # datalake_fdw foreign table. The server needs the HDFS RPC port (NOT the
+        # webhdfs HTTP port that hdfs_port carries for the delete command), plus the
+        # auth mode / rpc protection. compression matches what Vertica EXPORT writes
+        # (default Snappy). hdfs_namenodes reuses hdfs_host.
+        self.hdfs_rpc_port: str = "9000"
+        self.hdfs_auth_method: str = "simple"
+        self.hadoop_rpc_protection: str = "authentication"
+        # 'false' for simple-auth HDFS: without it the segment's HDFS client negotiates a
+        # secured data-transfer protocol the datanode rejects (hdfsOpenFile errno=5).
+        self.hdfs_data_transfer_protocol: str = "false"
+        self.hdfs_parquet_compression: str = "snappy"
+        # HDFS identity the datalake_fdw user mapping reads as. Vertica EXPORT TO PARQUET
+        # writes files mode 0660 owned by its HDFS user, so a different reader (e.g.
+        # gpadmin) gets no read permission (surfaces as hdfsOpenFile errno=5). Default to
+        # the source (Vertica) user, which owns the exported files; override if Vertica
+        # impersonates a different HDFS user.
+        self.hdfs_read_user: Optional[str] = None
 
         self.perf_debug: Optional[str] = None
         self.job_id: Optional[str] = None
@@ -481,6 +499,9 @@ class JobContext:
     def get_dest_db_name(self) -> Optional[str]:
         return self.dest_db_name
 
+    def get_dest_user(self) -> Optional[str]:
+        return self.dest_user
+
     # ---- compare getters (M8) ----
     def get_compare_type(self) -> Optional[str]:
         return self.compare_type
@@ -565,6 +586,29 @@ class JobContext:
 
     def get_hdfs_tabledata_clean_user(self):
         return self.hdfs_tabledata_clean_user
+
+    # datalake_fdw server options (M7c revisit) ----
+    def get_hdfs_rpc_port(self):
+        return self.hdfs_rpc_port
+
+    def get_hdfs_auth_method(self):
+        return self.hdfs_auth_method
+
+    def get_hadoop_rpc_protection(self):
+        return self.hadoop_rpc_protection
+
+    def get_hdfs_data_transfer_protocol(self):
+        return self.hdfs_data_transfer_protocol
+
+    def get_hdfs_read_user(self):
+        """HDFS identity datalake_fdw reads exported files as (owner of the 0660 parquet).
+
+        Defaults to the source (Vertica) user, which owns the exported files.
+        """
+        return self.hdfs_read_user or self.get_source_user() or self.dest_user
+
+    def get_hdfs_parquet_compression(self):
+        return self.hdfs_parquet_compression
 
     # ------------------------------------------------------------------ #
     # schema.table name map (CSV config)                                 #

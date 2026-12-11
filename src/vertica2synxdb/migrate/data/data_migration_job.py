@@ -134,6 +134,11 @@ class DataMigrationJob(Job):
 
             return final_result
 
+        # One-time datalake_fdw setup for the online hdfs way, before the (concurrent)
+        # per-split threads create their own foreign tables over the shared server.
+        if ctx.get_data_migration_way().lower() == "hdfs":
+            self._ensure_datalake_fdw_objects(ctx)
+
         for include_table in include_tables:
             total_read_rows = 0
             total_load_rows = 0
@@ -673,8 +678,66 @@ class DataMigrationJob(Job):
             data_split_column_expr_with_value, None)
 
     # ===================================================================== #
-    # hdfs read path (M7c, PORT-ONLY — no Hadoop here, not live-tested)      #
+    # hdfs read path                                                         #
     # ===================================================================== #
+    # datalake_fdw object names, shared by every split of a run.
+    DATALAKE_FDW_NAME = "v2s_datalake_fdw"
+    DATALAKE_SERVER_NAME = "v2s_hdfs_server"
+
+    def _ensure_datalake_fdw_objects(self, ctx) -> None:
+        """Idempotently create the datalake_fdw wrapper + server + user mapping on dst.
+
+        The dst reads the exported parquet via a ``datalake_fdw`` foreign table — the
+        target Apache Cloudberry / SynxDB 4.x has no ``gphdfs``, only ``datalake_fdw``
+        (confirmed live). The wrapper/server/user-mapping are shared by every data
+        split, so this runs ONCE before the (concurrent) split threads; per split only
+        the uniquely-named foreign table is created/dropped, so there is no race on
+        shared objects.
+
+        Server options follow the SynxDB manual §4.7 "Load data from HDFS" (simple
+        auth): ``protocol`` / ``hdfs_namenodes`` / ``hdfs_port`` (the HDFS **RPC** port,
+        not the webhdfs HTTP port the delete command uses) / ``hdfs_auth_method`` /
+        ``hadoop_rpc_protection``. The handler/validator functions are installed by the
+        extension in ``public``. The server + user mapping are dropped and recreated so
+        the current ctx options take effect.
+        """
+        conn = connection.get_connection_new(ctx, "dst")
+        try:
+            cur = conn.cursor()
+            try:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS datalake_fdw")
+                cur.execute("select 1 from pg_foreign_data_wrapper where fdwname=%s",
+                            (self.DATALAKE_FDW_NAME,))
+                if cur.fetchone() is None:
+                    cur.execute(
+                        "CREATE FOREIGN DATA WRAPPER %s HANDLER public.datalake_fdw_handler "
+                        "VALIDATOR public.datalake_fdw_validator OPTIONS (mpp_execute 'all segments')"
+                        % self.DATALAKE_FDW_NAME)
+                cur.execute("DROP SERVER IF EXISTS %s CASCADE" % self.DATALAKE_SERVER_NAME)
+                cur.execute(
+                    "CREATE SERVER %s FOREIGN DATA WRAPPER %s OPTIONS "
+                    "(protocol 'hdfs', hdfs_namenodes '%s', hdfs_port '%s', "
+                    "hdfs_auth_method '%s', hadoop_rpc_protection '%s', "
+                    "data_transfer_protocol '%s')"
+                    % (self.DATALAKE_SERVER_NAME, self.DATALAKE_FDW_NAME,
+                       ctx.get_hdfs_host(), ctx.get_hdfs_rpc_port(),
+                       ctx.get_hdfs_auth_method(), ctx.get_hadoop_rpc_protection(),
+                       ctx.get_hdfs_data_transfer_protocol()))
+                # the HDFS 'user' is the identity used to READ files; it must own (or be
+                # able to read) the 0660 parquet that Vertica EXPORT wrote (see
+                # get_hdfs_read_user). The mapping is still FOR the dst DB role.
+                cur.execute(
+                    "CREATE USER MAPPING FOR %s SERVER %s OPTIONS (user '%s')"
+                    % (ctx.get_dest_user(), self.DATALAKE_SERVER_NAME, ctx.get_hdfs_read_user()))
+                log_utility.print_run_info_f(
+                    "datalake_fdw ready: wrapper [%s], server [%s] -> hdfs_namenodes [%s:%s]\n",
+                    self.DATALAKE_FDW_NAME, self.DATALAKE_SERVER_NAME,
+                    ctx.get_hdfs_host(), ctx.get_hdfs_rpc_port())
+            finally:
+                cur.close()
+        finally:
+            connection.close_connection_new(conn)
+
     def _run_hdfs(self, ctx, include_table, table_meta, stat_column, stat_column_value,
                   stat_row_limit, data_sql, count_sql, sub_dir_hdfs, data_split_index,
                   data_split_column_expr_with_value, table_query_total_count) -> None:
@@ -690,7 +753,9 @@ class DataMigrationJob(Job):
         perf.set_export_to_hdfs_file_cur_time()
         perf.set_export_to_hdfs_file_row_total_count(0)
 
-        exported = executor.execute_new(ctx, "src", export_sql)
+        # EXPORT TO PARQUET returns a "Rows Exported" result set, not an update count,
+        # so the count must be fetched (not read from cursor.rowcount, which is -1).
+        exported = executor.execute_export_rows(ctx, "src", export_sql)
         if not (exported > 0):
             raise Exception("Execute sql failed, [%s], resultRowCount [%d]" % (export_sql, exported))
 
@@ -1042,7 +1107,11 @@ class DataMigrationJob(Job):
                 gpfdist_host_ip = local_ip
 
             ext_table_name = "%s_ext_%s_%s" % (target_table_name, stat_column_value, data_split_index)
-            sql_drop_ext_table = "drop external table if exists %s;" % ext_table_name
+            if way == "hdfs":
+                # hdfs reads via a datalake_fdw FOREIGN table, not a gpfdist/gphdfs EXTERNAL table
+                sql_drop_ext_table = "drop foreign table if exists %s;" % ext_table_name
+            else:
+                sql_drop_ext_table = "drop external table if exists %s;" % ext_table_name
             executor.execute_new(ctx, "dst", sql_drop_ext_table)
 
             like_from_table = target_table_name
@@ -1064,12 +1133,18 @@ class DataMigrationJob(Job):
                     separate_ext_path = ctx.get_separate_gpfdist_ext_table_path()
 
             if way == "hdfs":
-                # PORT-ONLY (no Hadoop on this box; not live-tested): gphdfs PARQUET
-                # external table. gphdfs needs the path WITHOUT a leading slash.
-                hdfs_cluster_name = ctx.get_hdfs_cluster_name()
-                sql_create_ext_table = ("create external table %s (like %s) location ('gphdfs://%s hdfs_cluster_name=%s') FORMAT 'PARQUET'"
-                                        % (ext_table_name, like_from_table,
-                                           file_utility.no_leading_slash(table_data_dir), hdfs_cluster_name))
+                # datalake_fdw FOREIGN table over the exported parquet directory. The
+                # target Apache Cloudberry / SynxDB 4.x has no gphdfs; it reads HDFS via
+                # datalake_fdw (SynxDB manual §4.7 "Load data from HDFS"). The shared
+                # wrapper/server/user-mapping were created once in do_it
+                # (_ensure_datalake_fdw_objects). filePath wants a leading + trailing
+                # slash. compression matches what Vertica EXPORT TO PARQUET wrote (Snappy).
+                file_path = "/" + file_utility.no_leading_slash(table_data_dir).rstrip("/") + "/"
+                sql_create_ext_table = (
+                    "create foreign table %s (like %s) server %s "
+                    "options (filePath '%s', format 'parquet', compression '%s', enableCache 'false')"
+                    % (ext_table_name, like_from_table, self.DATALAKE_SERVER_NAME,
+                       file_path, ctx.get_hdfs_parquet_compression()))
             elif string_utility.is_not_empty_string(ctx.get_external_table_create_options()):
                 sql_create_ext_table = ("create external table %s (like %s) location ('gpfdist://%s:%d/%s/%s/*') %s"
                                         % (ext_table_name, like_from_table, gpfdist_host_ip, gpfdist_port,

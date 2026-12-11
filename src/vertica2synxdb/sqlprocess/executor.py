@@ -67,6 +67,31 @@ def execute_new(ctx: JobContext, location: str, sql: str) -> int:
         connection.close_connection_new(conn)
 
 
+def execute_export_rows(ctx: JobContext, location: str, sql: str) -> int:
+    """Run a Vertica ``EXPORT`` statement and return its "Rows Exported" count.
+
+    EXPORT TO PARQUET returns a one-row result set (column "Rows Exported"), not an
+    update count, so ``cursor.rowcount`` stays -1 and ``execute_new`` cannot report the
+    count. The Java original relied on JDBC ``executeUpdate`` returning the export count;
+    this fetches it from the result set instead. Returns -1 if no row comes back.
+    """
+    conn = connection.get_connection_new(ctx, location)
+    try:
+        cur = conn.cursor()
+        result = -1
+        log_utility.print_run_info_f("start, execute export sql [%s] \n", sql)
+        try:
+            cur.execute(sql)
+            row = cur.fetchone()
+            result = int(row[0]) if row is not None and row[0] is not None else -1
+        finally:
+            log_utility.print_run_info_f("finish, export sql, rows exported [%d] \n", result)
+            cur.close()
+        return result
+    finally:
+        connection.close_connection_new(conn)
+
+
 def get_row_count(ctx: JobContext, location: str, sql: str) -> int:
     """Run a query and return the first row's first column as an int (-1 if none)."""
     conn = connection.get_connection(ctx, location)
