@@ -1,0 +1,185 @@
+
+DROP TABLE IF EXISTS t1 ; 
+create table t1 (c1 bigint ,  c2 varchar(8) collate "C"  not null default to_char(now(), 'yyyymmdd')) with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+DROP TABLE IF EXISTS t2 ; 
+create table t2 (c1 bigint ,  c2 varchar(8) collate "C"  not null default to_char(now(), 'yyyymmdd')) with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+DROP TABLE IF EXISTS t3 ; 
+create table t3 (c1 bigint ,  c2 varchar(8) collate "C"  not null default to_char(now(), 'yyyymmdd')) with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+
+--
+
+-- scenario 1: table XX, projection XX_tt from XX, comment column on XX_tt_zz, ==> change to comment column on XX_tt
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.tb_rp_ct_out_monitor_network_day ; 
+CREATE TABLE csapXXX.tb_rp_ct_out_monitor_network_day
+(
+    statis_date varchar(8) collate "C" ,
+    call_out_num bigint,
+    contact_num bigint,
+    contact_rate numeric(19,2),
+    yx_market_num bigint
+) with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+COMMENT ON TABLE csapXXX.tb_rp_ct_out_monitor_network_day IS '外呼监控全网指标表';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_out_monitor_network_day."statis_date" IS '日期';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_out_monitor_network_day."call_out_num" IS '总外呼量';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_out_monitor_network_day."contact_num" IS '接通量';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_out_monitor_network_day."contact_rate" IS '接通率';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_out_monitor_network_day."yx_market_num" IS '营销办理量';
+
+
+-- scenario 2: table XX, projection XX from XX, comment column on XX_zz, ==> change to comment column on XX
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.tb_rp_ct_86hl_operation_mon ; 
+CREATE TABLE csapXXX.tb_rp_ct_86hl_operation_mon
+(
+    statis_code bigint,
+    statis_name varchar(20) collate "C" ,
+    statis_month varchar(6) collate "C"  NOT NULL,
+    statis_date varchar(8) collate "C" ,
+    statis_hour varchar(30) collate "C" 
+
+)
+ with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY 
+PARTITION BY LIST (statis_month)
+(
+PARTITION p_202309 VALUES ('202309'),
+PARTITION p_202310 VALUES ('202310')
+);
+
+COMMENT ON TABLE csapXXX.tb_rp_ct_86hl_operation_mon IS '10086热线运营报表';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_86hl_operation_mon."statis_code" IS '统计周期编码';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_86hl_operation_mon."statis_name" IS '统计周期名称';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_86hl_operation_mon."statis_month" IS '统计月份';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_86hl_operation_mon."statis_date" IS '统计日期';
+
+COMMENT ON COLUMN csapXXX.tb_rp_ct_86hl_operation_mon."statis_hour" IS '时段';
+
+
+-- scenario 3: table XX, projection XX from XX, comment column on XX, ==> no change
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.tb_dws_ct_vona_commu_day ; 
+CREATE TABLE csapXXX.tb_dws_ct_vona_commu_day
+(
+    statis_date varchar(8) collate "C"  NOT NULL,
+    belong_prov_code varchar(10) collate "C" ,
+    belong_area_code varchar(10) collate "C" 
+)
+ with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY 
+PARTITION BY LIST (statis_date)
+(
+PARTITION p_20230920 VALUES ('20230920'),
+PARTITION p_20230921 VALUES ('20230921')
+);
+
+
+COMMENT ON TABLE csapXXX.tb_dws_ct_vona_commu_day IS '语音导航交互明细模型';
+
+COMMENT ON COLUMN csapXXX.tb_dws_ct_vona_commu_day.statis_date IS '日期';
+
+COMMENT ON COLUMN csapXXX.tb_dws_ct_vona_commu_day.belong_prov_code IS '用户归属地省份编码';
+
+COMMENT ON COLUMN csapXXX.tb_dws_ct_vona_commu_day.belong_area_code IS '用户归属地地市编码';
+
+
+ create local temporary table tb_rp_ct_86hl_10086_skill_monitor_day_1_tmp
+ (
+      prov_code     varchar(6) collate "C"        --省份编码
+      ,skill_id     varchar(30) collate "C"       --技能队列id
+      ,skill_name   varchar(255) collate "C"      --技能队列名称
+      ,skill_type   varchar(1) collate "C"        --技能队列类型(0 普通队列,1 专席)
+      ,cc_id        varchar(50) collate "C"       --通信云租户编码
+      ,vdn_id       bigint      --VDN编号
+      ,special_agent_type   varchar(40) collate "C"       --专席队列类型
+      ,special_agent_name   varchar(300) collate "C"      --专席队列类型名称
+      ,commun_type  varchar collate "C"  (60) collate "C"      --通信类型
+      ,channel_type varchar(60) collate "C"       --通道类型
+      ,cms_skill_type       varchar(60) collate "C"       --技能类型
+      ,is_staff     varchar(60) collate "C"       --技能类型
+      ,is_num       bigint
+)
+with (appendonly=true, compresstype=zstd, compresslevel=5)
+ON COMMIT PRESERVE ROWS
+ tablespace dfs_tablespace 
+DISTRIBUTED BY (skill_id)
+;
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.t1 ; 
+CREATE TABLE csapXXX.t1
+(
+    partition_code char(8) collate "C"  not null default to_char((now() - interval '1 day'), 'yyyymmdd'),
+    statis_code bigint,
+    statis_name varchar(20) collate "C" ,
+    statis_month varchar(6) collate "C"  NOT NULL,
+    statis_date varchar(8) collate "C" ,
+    statis_hour varchar(30) collate "C" 
+
+)
+ with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.emp_work_result_log_cur ; 
+CREATE TABLE csapXXX.emp_work_result_log_cur
+(
+    statis_date varchar(20) collate "C" ,
+    partition_code varchar(8) collate "C" ,
+    recommend_no varchar(100) collate "C" ,
+    statis_month varchar(6) collate "C" ,
+    serial_num varchar(64) collate "C"   /* -- not support -- default csapXXX.recommend_no -- */ ,
+     serial_num2 varchar(64) collate "C"   /* -- not support -- DEFAULT csapXXX.recommend_no -- */ ,
+     statis_hour varchar(30) collate "C" 
+
+)
+ with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY ;
+
+CREATE SCHEMA IF NOT EXISTS csapXXX ; 
+DROP TABLE IF EXISTS csapXXX.t3 ; 
+CREATE TABLE csapXXX.t3
+(
+    partition_code char(8) collate "C" ,
+    sel_date timestamp not null,
+    statis_code bigint,
+    statis_name varchar(20) collate "C" ,
+    statis_month varchar(6) collate "C"  NOT NULL,
+    statis_date varchar(8) collate "C" ,
+    statis_hour varchar(30) collate "C" 
+)
+ with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED RANDOMLY 
+PARTITION BY LIST (sel_date)
+(
+PARTITION p_20231010 VALUES ('20231010'),
+PARTITION p_20231011 VALUES ('20231011'),
+PARTITION p_20231012 VALUES ('20231012'),
+PARTITION p_20231013 VALUES ('20231013'),
+PARTITION p_20231014 VALUES ('20231014'),
+PARTITION p_20231015 VALUES ('20231015'),
+PARTITION p_20231016 VALUES ('20231016'),
+PARTITION p_20231017 VALUES ('20231017')
+)
+;
+

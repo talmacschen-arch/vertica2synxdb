@@ -1,0 +1,6 @@
+select count(*) from csapXXX.t_year_month_day_nopart
+ count 
+-------
+     4
+(1 row)
+

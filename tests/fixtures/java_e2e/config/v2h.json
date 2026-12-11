@@ -1,0 +1,1061 @@
+{
+  "drop-before-create": "false",
+  "create-schema-if-not-exist": "false",
+
+  "compression-clause": "with (appendonly=true, compresstype=zstd, compresslevel=5)",
+
+  "gpfdist-extra-options": " -m 268435456 ",
+
+  "dest-properties": [
+    {
+      "key": "preferQueryMode",
+      "value": "simple"
+    }
+  ],
+
+  "partition-rule": {
+    "all-table": {
+      "statis_date": {
+        "partition-type": "list",
+        "partition-column-name": "statis_date",
+        "partition-column-type": "string",
+        "partition-column-value": "[20230920,20230921]",
+        "has-default-partition": "false"
+      },
+      "statis_month": {
+        "partition-type": "list",
+        "partition-column-name": "statis_month",
+        "partition-column-type": "string",
+        "partition-column-value": "[202309,202310]",
+        "has-default-partition": "false"
+      },
+      "statis_year": {
+        "partition-type": "list",
+        "partition-column-name": "statis_year",
+        "partition-column-type": "string",
+        "partition-column-value": "[2023,2025]",
+        "has-default-partition": "false"
+      },
+      "statis_hour": {
+        "partition-type": "list",
+        "partition-column-name": "statis_hour",
+        "partition-column-type": "string",
+        "partition-column-value": "[2023092010,2023092011]",
+        "has-default-partition": "false"
+      }
+    },
+
+    "csaprp.tb_rp_ct_86hl_cct_night_notonce_solved_detail_day": {
+      "partition-type": "list",
+      "partition-column-name": "statis_date",
+      "partition-column-type": "string",
+      "partition-column-value": "[20230920,20230921]"
+    },
+    "ngmoc.emp_work_result_new_cur": {
+      "partition-type": "list",
+      "partition-column-name": "sel_date",
+      "partition-column-type": "string",
+      "partition-column-value": "[20231010,20231017]"
+    },
+    "ngmoc.emp_work_result_log_cur": {
+      "partition-type": "list",
+      "partition-column-name": "partition_code",
+      "partition-column-type": "string",
+      "partition-column-value": "[20231010,20231017]"
+    },
+    "ngmoc.emp_work_contact_log_cur": {
+      "partition-type": "list",
+      "partition-column-name": "partition_code",
+      "partition-column-type": "string",
+      "partition-column-value": "[20231010,20231017]"
+    },
+    "ngmoc.epm_customer_advert_log": {
+      "partition-type": "list",
+      "partition-column-name": "partition_code",
+      "partition-column-type": "string",
+      "partition-column-value": "[20231010,20231017]"
+    },
+
+    "ngmoc.t3": {
+      "partition-type": "list",
+      "partition-column-name": "sel_date",
+      "partition-column-type": "string",
+      "partition-column-value": "[20231010,20231017]"
+    },
+
+    "csaprp.t1": {
+      "partition-type": "list",
+      "partition-column-name": "c1",
+      "partition-column-type": "string",
+      "partition-column-value": "aa,bb,cc"
+    },
+    "csaprp.t2": {
+      "partition-type": "list",
+      "partition-column-name": "c1",
+      "partition-column-type": "string",
+      "partition-column-value": "[3,5]"
+    },
+    "csaprp.t3": {
+      "partition-type": "list",
+      "partition-column-name": "c1",
+      "partition-column-type": "number",
+      "partition-column-value": "[3,5]"
+    },
+    "csaprp.t4": {
+      "partition-type": "complex",
+      "partition-clause": "v3"
+    }
+  },
+
+  "datatype-map": [
+    {
+      "match-type": "regex",
+      "from": "\\sint(,|\\s|\\))",
+      "to": " bigint$1"
+    },
+    {
+      "match-type": "regex",
+      "from": "\\sdatetime(,|\\s|\\))",
+      "to": " timestamp$1"
+    }
+  ],
+
+
+  "datatype-map-v2": [
+    {
+      "description": "collateC: add collate C for string datatype",
+      "mapping-rule-logic": "once",
+      "mapping-rule-list": [
+        {
+          "match-type": "regex",
+          "from": "(?i)\\svarchar(\\s*\\(\\s*\\d+\\s*\\))",
+          "to": " varchar$1 collate \"C\" "
+        },
+        {
+          "match-type": "regex",
+          "from": "(?i)\\schar(\\s*\\(\\s*\\d+\\s*\\))",
+          "to": " char$1 collate \"C\" "
+        },
+        {
+          "match-type": "regex",
+          "from": "(?i)\\svarchar(,|\\s|\\))",
+          "to": " varchar collate \"C\" $1"
+        },
+        {
+          "match-type": "regex",
+          "from": "(?i)\\schar(,|\\s|\\))",
+          "to": " char collate \"C\" $1"
+        },
+        {
+          "match-type": "regex",
+          "from": "(?i)\\stext(,|\\s|\\))",
+          "to": " text collate \"C\" $1"
+        }
+      ]
+    }
+  ],
+
+  "schema-map": [
+    {
+      "match-type": "string",
+      "from": "xx1.",
+      "to": "yy1."
+
+    },
+    {
+      "match-type": "regex",
+      "from": "xx2.",
+      "to": "yy2."
+    }
+  ],
+
+  "sql-function": [
+
+    {
+      "match-type": "regex",
+      "from": "to_char\\s*\\(\\s*\\(\\s*\"sysdate\"\\(\\)\\s*-\\s*(\\d+)\\s*\\)\\s*,\\s*'yyyymmdd'\\s*\\)",
+      "to": "to_char((now() - interval '$1 day'), 'yyyymmdd')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "string",
+      "from": "\"sysdate\"()",
+      "to": "now()",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "string",
+      "from": "sysdate()",
+      "to": "now()",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "string",
+      "from": "sysdate",
+      "to": "now()",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)getdate()",
+      "to": "now()",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)ifnull\\s*\\(",
+      "to": "coalesce(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)isnull\\s*\\(",
+      "to": "coalesce(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "grouping_id\\s*\\(",
+      "to": "grouping(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)ksafe\\s+\\d+",
+      "to": " ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_substr\\s*\\(",
+      "to": "oracle.regexp_substr(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)([^\\w]*)regexp_replace\\s*\\(([\\w\\.]+\\s*),\\s*('[^']+'\\s*)\\)",
+      "to": "$1regexp_replace($2, $3, '')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_replace\\s*\\(",
+      "to": "oracle.regexp_replace(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^']')\\s*,\\s('[^']*')\\s*\\)",
+      "to": "pg_catalog.replace($1, $2, $3)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^'][^']+')\\s*,\\s('[^']*')\\s*\\)",
+      "to": "pg_catalog.regexp_replace($1, $2, $3, 'g')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_instr\\s*\\(",
+      "to": "oracle.regexp_instr(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_not_like\\s*\\(",
+      "to": "oracle.regexp_not_like(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "regexp_like\\s*\\(([^=]+)\\)\\s*=\\s*0",
+      "to": "regexp_like($1) = false",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_like\\s*\\(",
+      "to": "oracle.regexp_like(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)regexp_count\\s*\\(",
+      "to": "oracle.regexp_count(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+
+    {
+      "match-type": "regex",
+      "from": "(lead\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::varchar $6",
+      "check-column-datatype": "true",
+      "check-column-datatype-trigger-condition": "char",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(lead\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::bigint $6",
+      "check-column-datatype": "true",
+      "check-column-datatype-trigger-condition": "int",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(lead\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::varchar $6",
+      "check-column-datatype": "false",
+      "check-column-datatype-trigger-condition": "char",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(lag\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::varchar $6",
+      "check-column-datatype": "true",
+      "check-column-datatype-trigger-condition": "char",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(lag\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::bigint $6",
+      "check-column-datatype": "true",
+      "check-column-datatype-trigger-condition": "int",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(lag\\s*\\(\\s*)([^, ]+)(\\s*,)(\\s*\\d+\\s*,\\s*)(\\d+)(\\s*\\))",
+      "to": "$1$2$3$4 $5::varchar $6",
+      "check-column-datatype": "false",
+      "check-column-datatype-trigger-condition": "char",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "([^, ]+)(\\s*)/(\\s*)(\\s*\\d+)(\\s)",
+      "to": "$1$2/$3$4::numeric$5",
+      "check-column-datatype": "false",
+      "check-column-datatype-trigger-condition": "bigint",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "round([^/]+)/([^/]+)/",
+      "to": "round$1::numeric/$2::numeric/",
+      "check-column-datatype": "false",
+      "check-column-datatype-trigger-condition": "bigint",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "round([^/:]+)/",
+      "to": "round$1::numeric/",
+      "check-column-datatype": "false",
+      "check-column-datatype-trigger-condition": "bigint",
+      "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\(([\\w\\s\\(\\).,']+)\\s+using\\s+parameters\\s+separator\\s*=\\s*'([^']*)'\\)\\s*over\\s*\\(\\s*partition by.*(order by.*)\\)",
+      "to": "string_agg($1, '$2' $3)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\((.*)\\s+using\\s+parameters\\s+separator\\s*=\\s*'([^']*)'\\)\\s*over\\s*\\(\\s*partition by.*(order by.*)\\)",
+      "to": "string_agg($1, '$2' $3)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\((.*)\\)\\s*over\\s*\\(\\s*partition by.*(order by.*)\\)",
+      "to": "string_agg($1, ', ' $2)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\(([\\w\\s\\(\\).,']+)\\s+using\\s+parameters\\s+separator\\s*=\\s*'([^']*)'\\)\\s*over\\s*\\(\\s*partition by.*\\)",
+      "to": "string_agg($1, '$2')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\((.*)\\s+using\\s+parameters\\s+separator\\s*=\\s*'([^']*)'\\)\\s*over\\s*\\(\\s*partition by.*\\)",
+      "to": "string_agg($1, '$2')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\((.*)\\)\\s*over\\s*\\(\\s*partition by.*\\)",
+      "to": "string_agg($1, ', ')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "strcat\\s*\\(\\s*to_char\\s*\\(([^, )]+)\\s*\\)\\s*\\)",
+      "to": "string_agg(to_char($1), ', ')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strcat\\s*\\(\\s*([^, )]+)\\s*\\)",
+      "to": "string_agg($1, ', ')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from":  "strsplit\\s*\\(([\\w\\.]+)\\s+using\\s+parameters\\s+se[a]*parator\\s*=\\s*'([^']+)'\\)\\s*over\\s*\\([^)]+\\)",
+      "to": " unnest(string_to_array($1, '$2')) ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strsplit\\s*\\(([\\w\\.]+)\\s*\\)\\s*over\\s*\\([^)]+\\)",
+      "to": " unnest(string_to_array($1, ',')) ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from":  "strsplit\\s*\\((.*)\\)\\s*over\\s*\\([^)]+\\)",
+      "to": " unnest(string_to_array($1, ',')) ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "null\\s+as\\s+([^,\\s]+)",
+      "to": "null::varchar as $1",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "cast\\s*\\(\\s*\\(\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\) +second +as +integer\\s*\\)",
+      "to": "extract(epoch from (to_timestamp($1,'yyyy-mm-dd hh24:mi:ss')-to_timestamp($2,'yyyy-mm-dd hh24:mi:ss')))",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "cast\\s*\\(\\s*\\(\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\) +second +as +int\\s*\\)",
+      "to": "extract(epoch from (to_timestamp($1,'yyyy-mm-dd hh24:mi:ss')-to_timestamp($2,'yyyy-mm-dd hh24:mi:ss')))",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\(\\s*to_timestamp\\s*\\(([\\w\\.]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([\\w\\.]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\)\\s*second",
+      "to": "extract(epoch from (to_timestamp($1,'yyyy-mm-dd hh24:mi:ss')-to_timestamp($2,'yyyy-mm-dd hh24:mi:ss')))",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\(\\s*to_timestamp\\s*\\(([\\w\\.\\(\\), ]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([\\w\\.\\(\\), ]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\)\\s*second",
+      "to": "extract(epoch from (to_timestamp($1,'yyyy-mm-dd hh24:mi:ss')-to_timestamp($2,'yyyy-mm-dd hh24:mi:ss')))",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\(\\s*to_timestamp\\s*\\(([\\w\\.\\(\\), ]+)\\s*,\\s*'yyyyMMddhh\\d*miss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([\\w\\.\\(\\), ]+)\\s*,\\s*'yyyyMMddhh\\d*miss'\\s*\\)\\)\\s*second",
+      "to": "extract(epoch from (to_timestamp($1,'yyyymmddhh24miss')-to_timestamp($2,'yyyymmddhh24miss')))",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+
+    {
+      "match-type": "regex",
+      "from": "(?i)to_timestamp\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\)\\s*([+|-])\\s*([\\d\\.]+)",
+      "to": " to_timestamp($1, 'yyyy-mm-dd hh24:mi:ss') $2 interval '$3 day' ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)to_timestamp\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*'yyyymmdd'\\)\\s*([+|-])\\s*([\\d\\.]+)",
+      "to": " to_timestamp($1, 'yyyymmdd') $2 interval '$3 day' ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)to_timestamp\\s*\\(([\\w\\.\\(\\), ]+)\\s*,\\s*'YYYYMMDDhhmiss'\\s*\\)",
+      "to": "to_timestamp($1,'yyyymmddhh24miss')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(.*ARG_OPTIME_ISO.*::timestamp)\\s*([+|-])\\s*(\\d+)",
+      "to": " $1 $2 interval '$3 day' ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "now\\(\\)\\s*([+|-])\\s*(\\d+)",
+      "to": " now() $1 interval '$2 day' ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)randomint\\s*\\(\\s*(\\d+)\\s*\\)",
+      "to": "round(random() * $1)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "([^\\w])number\\s*\\(",
+      "to": "$1numeric(",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*month",
+      "to": "timestampdiff_ss('month'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*day",
+      "to": "timestampdiff_ss('day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*hour",
+      "to": "timestampdiff_ss('hour'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*minute",
+      "to": "timestampdiff_ss('minute'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*second",
+      "to": "timestampdiff_ss('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampdiff\\s*\\(\\s*s",
+      "to": "timestampdiff_ss('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*dd",
+      "to": "timestampadd('dd'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*day",
+      "to": "timestampadd('day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*hour",
+      "to": "timestampadd('hour'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*minute",
+      "to": "timestampadd('minute'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*mi",
+      "to": "timestampadd('minute'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*second",
+      "to": "timestampadd('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)timestampadd\\s*\\(\\s*s",
+      "to": "timestampadd('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*day",
+      "to": "timestampdiff_ss('day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*d",
+      "to": "timestampdiff_ss('day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*'d'",
+      "to": "timestampdiff_ss('day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*second",
+      "to": "timestampdiff_ss('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*s",
+      "to": "timestampdiff_ss('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)datediff\\s*\\(\\s*'second'",
+      "to": "timestampdiff_ss('second'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)minute\\s*\\(",
+      "to": "date_part('minute', ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)([^\\w]+|^)week\\s*\\(",
+      "to": "$1date_part('week', ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)(\\s)day\\s*\\(",
+      "to": "$1date_part('day', ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+
+    {
+      "match-type": "regex",
+      "from": "(.*)drop_partition\\s*\\(\\s*([^,]+),\\s*([^']+)\\s*\\)",
+      "to": "$1drop_partition($2, '$3')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "--\\s*(\\?+)([^\\?]+)(\\?+)",
+      "to": "--$2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "--([^\\?]+)(\\?+)",
+      "to": "--$1",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "--\\s*(\\?+)([^\\?]+)",
+      "to": "--$2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)cast\\s*\\(\\s*([^,\\s]+) as datetime\\s*\\)",
+      "to": "cast($1 as timestamp)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\s+as\\s+datetime([\\s,\\)])",
+      "to": " as timestamp $1",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\s+as\\s+int([\\s,\\)])",
+      "to": " as bigint $1",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from": "(?i)::\\s*numeric\\s*\\(\\s*10\\s*,\\s*2\\s*\\)",
+      "to": "::numeric(10, 2)::text",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from":  "(?i)(default\\s+.*\\.recommend_no)([\\s,)]+)",
+      "to": " /* -- not support -- $1 -- */ $2 ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from":  "(?i)(,[\\w\\s]+CONSTRAINT.+PRIMARY KEY.+DISABLED)",
+      "to": " /* -- not support -- $1 -- */ ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+
+    {
+      "match-type": "regex",
+      "from":  "(?i)(,[\\w\\s]+CONSTRAINT.+UNIQUE.+DISABLED)",
+      "to": " /* -- not support -- $1 -- */ ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    }
+  ],
+
+  "python-element": {
+    "import-name": [
+      {
+        "from": " pythonFunctions ",
+        "to": " hdPythonFunctions ",
+        "match-type": "string"
+      },
+      {
+        "from": " vPythonFunctions ",
+        "to": " hdPythonFunctions ",
+        "match-type": "string"
+      },
+      {
+        "from": " vPythonFunctionsTSession ",
+        "to": " hdPythonFunctions ",
+        "match-type": "string"
+      },
+      {
+        "from": " fcs_vPythonFunctions ",
+        "to": " hdPythonFunctions ",
+        "match-type": "string"
+      },
+      {
+        "from": " vpythonFunctionscheck ",
+        "to": " hdPythonFunctions ",
+        "match-type": "string"
+      }
+    ],
+
+    "DSN-name": [
+      {
+        "from": "'(?i)VerticaRP'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaDM'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaDWS'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaDIM'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaSI'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaDW'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "'(?i)VerticaHZJ'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)Vertica'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)verticaDWD'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaDWV'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)verticaDWYK'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)verticaRPYK'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaRPYK'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaSJS'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaWXF'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaZF'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaZhangk'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)VerticaZHZ'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      },
+      {
+        "from": "'(?i)mddc_dpda'",
+        "to": "'HashDataCloudVersion'",
+        "match-type": "regex"
+      }
+    ],
+
+    "variable-name": [
+      {
+        "from": "verticasql(\\s*)([=,\\.])",
+        "to": "hdsql$1$2",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "verticasql\\[0\\]",
+        "to": "hdsql[0]",
+        "match-type": "regex"
+      },
+      {
+        "from": "if(\\s+)(query[^\\s]*)(\\s+)is(\\s+)None",
+        "to": "if ($2 is None) or ($2[0] is None)",
+        "match-type": "regex"
+      },
+      {
+        "from": "print(\\s+)verticasql",
+        "to": "print$1hdsql",
+        "match-type": "regex"
+      },
+
+      {
+        "from": "verticaDW(\\s*)([=,\\.])",
+        "to": "hdRP$1$2",
+        "match-type": "regex"
+      },
+      {
+        "from": "verticaDIM(\\s*)([=,\\.])",
+        "to": "hdRP$1$2",
+        "match-type": "regex"
+      },
+      {
+        "from": "verticaRP(\\s*)([=,\\.])",
+        "to": "hdRP$1$2",
+        "match-type": "regex"
+      }
+
+    ],
+
+    "python-function": [
+      {
+        "from": "getVerticaConn",
+        "to": "gethdConn",
+        "match-type": "string"
+      },
+      {
+        "from": "vQueryExe",
+        "to": "hdQueryExe",
+        "match-type": "string"
+      },
+      {
+        "from": "VerticaExe",
+        "to": "hdExe",
+        "match-type": "string"
+      },
+      {
+        "from": "vQueryAll",
+        "to": "hdQueryAll",
+        "match-type": "string"
+      },
+      {
+        "from": " Pama",
+        "to": " hdPama",
+        "match-type": "string"
+      },
+      {
+        "from": " vPama",
+        "to": " hdPama",
+        "match-type": "string"
+      },
+      {
+        "from": "vStart",
+        "to": "hdStart",
+        "match-type": "string"
+      },
+      {
+        "from": "vEnd",
+        "to": "hdEnd",
+        "match-type": "string"
+      },
+      {
+        "from": "vExcept",
+        "to": "hdExcept",
+        "match-type": "string"
+      },
+      {
+        "from": "vf_checklognoprov",
+        "to": "#vf_checklognoprov",
+        "match-type": "string"
+      }
+    ]
+  }
+
+}

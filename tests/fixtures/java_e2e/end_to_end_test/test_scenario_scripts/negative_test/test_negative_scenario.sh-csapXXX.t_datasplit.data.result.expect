@@ -1,0 +1,6 @@
+select count(*) from csapXXX.t_datasplit
+ count 
+-------
+     0
+(1 row)
+

@@ -38,8 +38,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M9 | application (python) migration | ✅ | 2026-12-11 | M9a PR #15 (merged) + M9b |
 | &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ merged | 2026-12-11 | PR #15 (merged) |
 | &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ code-complete + corpus-verified | 2026-12-11 | `feat/m9b-python-job` (284 passed) |
-| M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | 🔵 | 2026-12-11 | `feat/m10-entrypoint` |
-| M11 | e2e validation vs original corpus | ⬜ | — | — |
+| M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | ✅ | 2026-12-11 | PR #17 (merged) |
+| M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | 🔵 | 2026-12-11 | `feat/e2e-test-assets` |
+| M11 | e2e validation vs original corpus (live DB) | ⬜ | — | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -467,8 +468,30 @@ ported on demand.
 - **M11 note:** `checkVersion` and the schema/data/compare branches touch live
   DBs — exercised for real only at M11 (live Vertica + SynxDB).
 
-### M11 — E2E validation vs original corpus ⬜
-- **Java sources:** `end_to_end_test/**` (many `.sh` + `.expect`).
+### M10.1 — Import all Java e2e test assets 🔵
+Per user (2026-12-11): the whole Java test suite + data is no longer sensitive —
+bring **every** test case and fixture in, one not missed (DB passwords still
+redacted, a security not a sensitivity matter).
+- **Committed:** `tests/fixtures/java_e2e/` — a verbatim mirror of
+  `command_line_tool/{end_to_end_test,config}` (the Java `tmp/`+`log/` run output
+  excluded as generated artifacts). All `dest`/`source`/`metadb-pwd` in the two
+  config JSONs are `REDACTED`, `password-encrypted=false` (the offline
+  conversions never connect). See `tests/fixtures/java_e2e/README.md`.
+- **New committed test now runnable offline:** `tests/test_offline_model_corpus.py`
+  — `--job-type model --mode offline` over `input-model-offline/tt.sql`, all 7
+  option variants (default / dist-column / partition-column / no-partition-column
+  / DISTRIBUTED_REPLICATED / DISTRIBUTED_RANDOMLY / no-schema-map), byte-exact,
+  in the **default** suite (model conversion doesn't apply the 3694-row map, so
+  it's fast).
+- **Known gap (surfaced here, fix later):** the entrypoint does not yet create
+  the input/output *model* dirs (Java does this in `LogUtility.init`); the
+  offline-model test pre-creates the output dir. Wire the folder creation into
+  `__main__`/logging when the model path is exercised for real.
+
+### M11 — E2E validation vs original corpus (live DB) ⬜
+- **Java sources:** the `testenv_init_script/*.sql` + online `*.sh` + the
+  `output-data-online/**` / `output-model-online/**` `.expect`, now archived under
+  `tests/fixtures/java_e2e/`.
 - **Acceptance:** key scenarios produce output consistent with the Java tool on
   a live Vertica + SynxDB environment.
 

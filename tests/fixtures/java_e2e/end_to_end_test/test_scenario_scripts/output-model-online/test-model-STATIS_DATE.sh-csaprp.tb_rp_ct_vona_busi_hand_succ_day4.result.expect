@@ -1,0 +1,17 @@
+Append-Only Table "csaprp.tb_rp_ct_vona_busi_hand_succ_day4"
+    Column     |          Type          |     Modifiers      
+---------------+------------------------+--------------------
+ statis_date   | character varying(8)   | collate C not null
+ distinct_id   | character varying(100) | collate C
+ call_id       | character varying(40)  | collate C
+ begin_play    | character varying(20)  | collate C
+ business_name | character varying(150) | collate C
+ par_busi_name | character varying(240) | collate C
+Compression Type: zstd
+Compression Level: 5
+Block Size: 1048576
+Checksum: t
+Number of child tables: 2 (Use \d+ to list them.)
+Distributed by: (statis_date)
+Partition by: (statis_date)
+
