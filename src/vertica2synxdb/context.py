@@ -471,6 +471,35 @@ class JobContext:
     def is_vsql_load_balance(self) -> bool:
         return self.vsql_load_balance
 
+    # ---- dest conn info used in data-comparison log/flow (M8) ----
+    def get_dest_host(self) -> Optional[str]:
+        return self.dest_host
+
+    def get_dest_port(self) -> Optional[str]:
+        return self.dest_port
+
+    def get_dest_db_name(self) -> Optional[str]:
+        return self.dest_db_name
+
+    # ---- compare getters (M8) ----
+    def get_compare_type(self) -> Optional[str]:
+        return self.compare_type
+
+    def get_compare_column(self) -> Optional[str]:
+        return self.compare_column
+
+    def get_compare_algorithm(self) -> Optional[str]:
+        return self.compare_algorithm
+
+    def get_compare_scale(self) -> Optional[str]:
+        return self.compare_scale
+
+    def get_compare_last_n(self) -> Optional[str]:
+        return self.compare_last_n
+
+    def is_do_total_row_count_if_count_one_column(self) -> bool:
+        return self.do_total_row_count_if_count_one_column
+
     # ------------------------------------------------------------------ #
     # folder path getters (root/subdir + leaf)                           #
     # ------------------------------------------------------------------ #

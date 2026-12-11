@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 7 / 12 merged (M0–M6; M6a PR #7, M6b PR #9). M7 in progress — M7a merged (PR #10), M7b merged (PR #11); M7c (select-vsql + hdfs port-only + offline) code done, 232 passed, awaiting push/PR.**
+**Overall progress: 8 / 12 — M0–M7 merged to main. M8 (data comparison) ✅ code-complete + live-verified: 257 passed (232 M0–M7 + 25 M8) and a live Vertica+SynxDB smoke passed (identical→PASS, perturbed→FAIL). On branch `feat/m8-data-comparison`, awaiting push + PR.**
 
 ---
 
@@ -30,11 +30,11 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M6 | schema migration + DDL model | ✅ | 2026-12-09 | PR #7 + PR #9 (merged) |
 | &nbsp;&nbsp;↳ M6a | DDL object model + `do_parse` + `do_native_conversion` (pure logic) | ✅ | 2026-12-09 | PR #7 |
 | &nbsp;&nbsp;↳ M6b | `SchemaMigrationJob` + `SQLExecutor` primitives + online e2e | ✅ | 2026-12-09 | PR #9 (merged) |
-| M7 | data migration + gpfdist/vsql/COPY/HDFS | 🔵 | — | — |
+| M7 | data migration + gpfdist/vsql/COPY/HDFS | ✅ | 2026-12-10 | PR #10/#11/#12 |
 | &nbsp;&nbsp;↳ M7a | data-dependency layer (TableMeta/ColumnMeta, meta+partition probes, PerfStats, JobContext getters) | ✅ merged | 2026-12-10 | PR #10 |
 | &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ merged | 2026-12-10 | PR #11 |
-| &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ | 2026-12-10 | `feat/m7c-data-remaining` (vsql live-tested; hdfs port-only; 232 passed) |
-| M8 | data comparison | ⬜ | — | — |
+| &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ merged | 2026-12-10 | PR #12 (`800a746`) |
+| M8 | data comparison | ✅ | 2026-12-11 | `feat/m8-data-comparison` (257 passed + live smoke; awaiting push/PR) |
 | M9 | application (python) migration | ⬜ | — | — |
 | M10 | remaining jobs + entrypoint | ⬜ | — | — |
 | M11 | e2e validation vs original corpus | ⬜ | — | — |
@@ -312,10 +312,53 @@ real Vertica/SynxDB is required before marking it done.
 - **Acceptance:** each ported load path runs against live DBs (HDFS excepted); row
   counts match; parallel-split behaviour matches Java.
 
-### M8 — Data comparison ⬜
-- **Java sources:** `migrate/compare/DataComparisonJob`.
-- **Acceptance:** row-count / value comparison results match Java (reuses
-  `data_utility.compare_value` from M1).
+### M8 — Data comparison ✅ (code-complete + live-verified)
+- **Java sources:** `migrate/compare/DataComparisonJob` (+ the compare-only
+  `SQLExecutor` helpers `findLastNotNullStrNumColumn` / `findLastNStrNumColumn` /
+  `is{Number,String}ClassType`, which were deferred from M7a to here).
+- **Done (2026-12-11):**
+  - `migrate/compare/data_comparison_job.py` — `DataComparisonJob.do_it` dispatches
+    `--compare-type` (`count` / `specificColumn` / `lastNotNullStrNumColumn` /
+    `lastNStrNumColumn`) to one engine `_compare_specific_column`, which builds a
+    single aggregate query per side (`count`/`sum`/`avg`, `length()` wrapping for
+    string columns under sum/avg), applies stat-column / partition-child-table /
+    extra-where logic, reads the one-row result on each side and compares with
+    `data_utility.compare_value` (M1). Result = AND of every per-table/per-value
+    compare; a per-table error is caught → FAIL and the run continues (faithful).
+  - `sqlprocess/executor.py` — added the four compare helpers.
+  - `context.py` — added getters `get_compare_type/column/algorithm/scale/last_n`,
+    `is_do_total_row_count_if_count_one_column`, `get_dest_host/port/db_name`.
+- **Deliberate deviations (documented in code):**
+  1. **`find_last_not_null_str_num_column` — Java bug FIXED (user-approved 2026-12-11).**
+     Despite its name the Java loop overwrites while walking back-to-front, so it
+     returned the *first* qualifying column, not the last; its sibling
+     `find_last_n_str_num_column` does it correctly, so the two were inconsistent (an
+     accidental bug). A **live probe proved the impact**: in `compare-type
+     lastNotNullStrNumColumn`, a diff in the real last column was *silently missed*
+     (false PASS). Fixed by `break`-ing on the first match from the end. Re-verified
+     live: the same probe now returns FAIL (catches the diff). Test updated
+     (`test_find_last_not_null_returns_true_last_qualifier`).
+  2. **`_format_summary` helper** — Java `String.format("", args)` silently ignores
+     extra args; Python `"" % args` raises. Since an error can fire before the
+     message template is assigned, summaries are built via a `%s`-count-aware helper
+     so the per-table error handler never crashes (matches Java's lenient behaviour).
+  3. SQL NULL (JDBC `getString`→null) → Python `None`; a NULL in a compared value
+     surfaces as a caught error → FAIL (not a silent pass), as in Java.
+- **Tests:** `tests/test_executor_compare.py` (9) + `tests/test_data_comparison_job.py`
+  (14) + 2 context getters = **25 new; suite 257 passed**. Wiring-level: dispatch,
+  AND-of-results, exact aggregate SQL text, stat-column WHERE + child partition name,
+  extra-where merge, auto-pick columns, per-table error → FAIL.
+- **Live smoke PASSED (2026-12-11)** — `tests/live_smoke_m8.py` (env-cred'd, not
+  pytest-collected), source Vertica 25.3 (`10.14.6.202:30358`) vs target SynxDB 4.5
+  (`192.168.195.236`). Builds schema `v2s_m8` table `t_cmp` with identical data on
+  both ends, then: (1) identical → `do_it` True — which required `count(*)`,
+  `sum(id)` AND `sum(length(v))` (the string branch) to all match across the two
+  engines; (2) delete one target row → `do_it` False — the engine detected the diff.
+  The live partition probes also ran (plain table → "not partitioned", native path).
+  Integer-valued aggregates were chosen so they round-trip without the numeric-dot
+  edge of `compare_value` (a faithful property, not something the smoke needs to probe).
+- **M10 note:** no central job dispatcher exists yet; wire
+  `JobType.DATA_COMPARISON_JOB → DataComparisonJob` (and the other jobs) at M10.
 
 ### M9 — Application (python) migration ⬜
 - **Java sources:** `migrate/application/python/ApplicationPythonMigrationJob`.
@@ -348,6 +391,13 @@ real Vertica/SynxDB is required before marking it done.
 3. **H2 system db** — Java-only embedded DB; replaced in M4 (sqlite / psycopg2;
    h2 rejected). ✅ decision landed and the **psycopg2 system-db path is live-
    verified** (M4 smoke); a real opengauss-server smoke is still untested.
+5. **HDFS data path uses gphdfs, target has only datalake_fdw** — the M7c HDFS read
+   emits a `gphdfs://` PARQUET external table, but the live target (Apache Cloudberry
+   2.5.5 / Lightning 2.5.5, `192.168.195.236`) ships **no gphdfs**, only `datalake_fdw`
+   1.0. HDFS env is available (`10.14.3.201`, simple auth, NameNode active). To run the
+   HDFS path on this target the dst read must move to `datalake_fdw` (design change);
+   the source Vertica `EXPORT TO PARQUET`→HDFS connectivity is also unverified.
+   **Deferred by user 2026-12-11** — HDFS stays gphdfs port-only; revisit at M11.
 4. **regex rules (94, not 135)** — Java `$1` + Java regex syntax vs Python
    `\g<1>`/`re`. Compat layer done (M1); engine done (M5) with per-converter
    fixtures from `config/v2h.json`. Still open: whole-file `.expect`-corpus
@@ -514,3 +564,33 @@ re-done as a thin FastAPI/Flask service as a separate track.
   to an unreachable backend (SSL timeout) so the live run turns it off — the run first
   failed loud (correct), then passed. With M7a/M7b/M7c, M7 is complete; next is M8
   (data comparison).
+- **2026-12-11** — M8 (data comparison) **code-complete** (branch
+  `feat/m8-data-comparison`; not yet pushed). Ported `DataComparisonJob` to
+  `migrate/compare/data_comparison_job.py`: `--compare-type` dispatch over
+  `count`/`specificColumn`/`lastNotNullStrNumColumn`/`lastNStrNumColumn`, one aggregate
+  query per side (`count`/`sum`/`avg`, `length()` for string columns), stat-column
+  WHERE + partition child-table name derivation (`statis_date`→month/year), extra-where
+  merge, optional `count(*)` prefix, per-value compare via `data_utility.compare_value`;
+  per-table error → FAIL + continue. Added the four compare-only `executor` helpers
+  (`find_last_not_null_str_num_column` [kept bug-for-bug: returns the *first* qualifier],
+  `find_last_n_str_num_column`, `is_{number,string}_class_type`) and 9 `context` getters.
+  Faithful-port fix: a `%s`-count-aware `_format_summary` so the error handler doesn't
+  crash where Java's lenient `String.format("", args)` wouldn't. 25 new tests (9 executor
+  + 14 job + 2 context); suite **257 passed**. **Live smoke PASSED** (`live_smoke_m8.py`,
+  V25 vs SynxDB 4.5: identical data → PASS incl. `sum(id)`/`sum(length(v))`/`count(*)`
+  matching across both engines; one deleted target row → FAIL). M8 ✅ (code-complete +
+  live-verified). Branch `feat/m8-data-comparison`, local commit — awaiting push + PR.
+  `find_last_not_null_str_num_column` Java bug **FIXED** (user-approved after a live
+  probe showed it caused a false PASS in `lastNotNullStrNumColumn` mode); re-verified
+  live (now catches the diff). Test updated.
+- **2026-12-11 (HDFS finding, no code change — deferred per user)** — now that an HDFS
+  env exists (`10.14.3.201`, NameNode active, passwordless SSH; the
+  `lightning-bug-regression` `xs-datalake-fdw-*` cases use it), probed the M7c HDFS
+  path against the real target: the tool's HDFS *read* side emits a **`gphdfs://` …
+  FORMAT 'PARQUET'** external table, but the target **Apache Cloudberry 2.5.5 /
+  Lightning 2.5.5 has NO `gphdfs`** — only **`datalake_fdw` 1.0** (what the regression
+  case uses). So the HDFS path as written cannot run on this target without switching
+  the dst read to `datalake_fdw` (a design change), and the source Vertica→HDFS
+  `EXPORT TO PARQUET` connectivity is separately unverified. **User decision: keep the
+  HDFS path gphdfs port-only and defer** (revisit at M11 or when a gphdfs-capable
+  target / the datalake_fdw adaptation is in scope). Recorded in the risk register.

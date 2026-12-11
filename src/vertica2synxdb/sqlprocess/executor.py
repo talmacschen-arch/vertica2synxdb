@@ -5,8 +5,9 @@ M6 ported the *execute* primitives — ``execute`` / ``execute_new`` /
 data-migration helpers it needs: ``get_table_meta`` (read source column metadata
 from a DB-API ``cursor.description``), ``get_escape_col_query_str`` (string-column
 backslash/newline escaping for the vsql extraction path), ``is_partition_table``
-and ``get_partition_column_name`` (target partition probes). The compare-only
-``findLastN*`` / ``is_number_class_type`` helpers stay deferred to M8.
+and ``get_partition_column_name`` (target partition probes). M8 adds the
+compare-only helpers ``find_last_not_null_str_num_column`` /
+``find_last_n_str_num_column`` / ``is_number_class_type`` / ``is_string_class_type``.
 
 JDBC → DB-API mapping (behaviour kept identical):
   - ``stmt.executeLargeUpdate(sql)`` → ``cur.execute(sql)``; return ``cur.rowcount``
@@ -295,3 +296,81 @@ def get_partition_column_name(ctx: JobContext, table_name: str) -> str:
     finally:
         cur.close()
     return partition_column
+
+
+# --------------------------------------------------------------------------- #
+# compare-only helpers (M8) — used by migrate.compare.DataComparisonJob        #
+# --------------------------------------------------------------------------- #
+
+def find_last_not_null_str_num_column(table_meta: TableMeta) -> str:
+    """Return the LAST NOT-NULL string/number column (Java ``findLastNotNullStrNumColumn``).
+
+    **Deliberate deviation from Java — a bug fix, approved by the user 2026-12-11.**
+    Despite the ``Last`` in its name, the Java loop walks the columns back-to-front
+    but *overwrites* ``foundCol`` on every match, so it actually returns the *first*
+    qualifying column, not the last. Its own sibling ``findLastNStrNumColumn`` does it
+    correctly (collect then slice), so the two were inconsistent and this was almost
+    certainly an accidental bug. A live V25-vs-SynxDB probe confirmed the impact: in
+    ``compare-type lastNotNullStrNumColumn`` a data diff that lives in the real last
+    column is **silently missed** (false PASS) because the first column is compared
+    instead. Fixed by ``break``-ing on the first match found from the end (which *is*
+    the last column in table order), matching the method name and the sibling's
+    semantics. Returns "" if no column qualifies.
+    """
+    cols_meta = table_meta.get_cols_meta()
+    found_col = ""
+    for i in range(len(cols_meta) - 1, -1, -1):
+        col_meta = cols_meta[i]
+        if col_meta.is_not_nullable() and (
+            col_meta.is_number_class_type() or col_meta.is_string_class_type()
+        ):
+            found_col = col_meta.get_col_name()
+            break
+    log_utility.print_run_info_f(
+        "findLastNotNullStrNumColumn(), table [%s], foundCol [%s]\n",
+        table_meta.get_schema_table_name(), found_col)
+    return found_col
+
+
+def find_last_n_str_num_column(table_meta: TableMeta, last_n: int) -> str:
+    """Comma-join the last ``last_n`` string/number columns (Java ``findLastNStrNumColumn``).
+
+    Walks columns back-to-front collecting string/number columns, then keeps the
+    first ``min(found, last_n)`` of that reversed list — i.e. the last ``last_n``
+    qualifying columns in table order, emitted **last-first**. Nullability is not
+    considered here (unlike ``find_last_not_null_str_num_column``). "" if none.
+    """
+    cols_meta = table_meta.get_cols_meta()
+    reverse_all_cols: List[str] = []
+    for i in range(len(cols_meta) - 1, -1, -1):
+        col_meta = cols_meta[i]
+        if col_meta.is_number_class_type() or col_meta.is_string_class_type():
+            reverse_all_cols.append(col_meta.get_col_name())
+
+    found_cols = ",".join(reverse_all_cols[: min(len(reverse_all_cols), last_n)])
+    log_utility.print_run_info_f(
+        "findLastNStrNumColumn(), table [%s], foundCols [%s]\n",
+        table_meta.get_schema_table_name(), found_cols)
+    return found_cols
+
+
+def is_number_class_type(table_meta: TableMeta, col_name: str) -> bool:
+    """True if ``col_name`` is a number-class column (Java ``isNumberClassType``).
+
+    Case-insensitive name match; False if the column is absent.
+    """
+    for col_meta in table_meta.get_cols_meta():
+        if col_meta.get_col_name().lower() == col_name.lower():
+            return col_meta.is_number_class_type()
+    return False
+
+
+def is_string_class_type(table_meta: TableMeta, col_name: str) -> bool:
+    """True if ``col_name`` is a string-class column (Java ``isStringClassType``).
+
+    Case-insensitive name match; False if the column is absent.
+    """
+    for col_meta in table_meta.get_cols_meta():
+        if col_meta.get_col_name().lower() == col_name.lower():
+            return col_meta.is_string_class_type()
+    return False

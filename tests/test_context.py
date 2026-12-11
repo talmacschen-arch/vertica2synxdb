@@ -206,3 +206,33 @@ def test_verify_schema_map_empty_config_is_noop():
     c.schema_table_name_map_config_file = None
     c.verify_and_save_schema_name_map()
     assert c.schema_table_name_map is None
+
+
+# --------------------------------------------------------------------------- #
+# compare + dest getters (M8)                                                  #
+# --------------------------------------------------------------------------- #
+def test_compare_and_dest_getters_read_backing_fields():
+    c = JobContext()
+    c.compare_type = "count,specificColumn"
+    c.compare_column = "amt"
+    c.compare_algorithm = "sum,avg"
+    c.compare_scale = "2"
+    c.compare_last_n = "3"
+    c.do_total_row_count_if_count_one_column = True
+    c.dest_host = "dh"
+    c.dest_port = "5432"
+    c.dest_db_name = "ddb"
+
+    assert c.get_compare_type() == "count,specificColumn"
+    assert c.get_compare_column() == "amt"
+    assert c.get_compare_algorithm() == "sum,avg"
+    assert c.get_compare_scale() == "2"
+    assert c.get_compare_last_n() == "3"
+    assert c.is_do_total_row_count_if_count_one_column() is True
+    assert c.get_dest_host() == "dh"
+    assert c.get_dest_port() == "5432"
+    assert c.get_dest_db_name() == "ddb"
+
+
+def test_do_total_row_count_defaults_false():
+    assert JobContext().is_do_total_row_count_if_count_one_column() is False
