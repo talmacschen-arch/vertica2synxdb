@@ -35,7 +35,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M7b | core data path: `doIt` + `migrate_one_split` (select-fetch/together) + `loadTableData` (gpfdist external table + COPY FROM) | ✅ merged | 2026-12-10 | PR #11 |
 | &nbsp;&nbsp;↳ M7c | select-vsql + HDFS (port-only, no local Hadoop) + offline mode | ✅ merged | 2026-12-10 | PR #12 (`800a746`) |
 | M8 | data comparison | ✅ | 2026-12-11 | `feat/m8-data-comparison` (257 passed + live smoke; awaiting push/PR) |
-| M9 | application (python) migration | ⬜ | — | — |
+| M9 | application (python) migration | 🔵 (split M9a/M9b) | — | — |
+| &nbsp;&nbsp;↳ M9a | python-script converter methods (`get_table_names`/`get_var_def`/`do_schema_map_conversion_on_python_stmt`/`do_python_element_conversion`/`do_python_extra_conversion`/`do_extra_drop_partition_change_conversion`) + `java_regex` mid-pattern inline-flag hoist | ✅ code-complete | 2026-12-11 | `feat/m9a-python-converters` (275 passed) |
+| &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + full `.expect` corpus regression (all modes) | ⬜ | — | — |
 | M10 | remaining jobs + entrypoint | ⬜ | — | — |
 | M11 | e2e validation vs original corpus | ⬜ | — | — |
 
@@ -365,10 +367,42 @@ real Vertica/SynxDB is required before marking it done.
 - **M10 note:** no central job dispatcher exists yet; wire
   `JobType.DATA_COMPARISON_JOB → DataComparisonJob` (and the other jobs) at M10.
 
-### M9 — Application (python) migration ⬜
-- **Java sources:** `migrate/application/python/ApplicationPythonMigrationJob`.
+### M9 — Application (python) migration 🔵 (split M9a / M9b)
+- **Java sources:** `migrate/application/python/ApplicationPythonMigrationJob`
+  (job) + the python-specific `SQLConverter` methods.
 - **Acceptance:** embedded-SQL rewrite of customer scripts matches the
   `.expect` corpus under `python_script/`.
+
+#### M9a — python-script converter methods ✅ (code-complete)
+- **Ported into `sqlprocess/converter.py`:** `get_table_names`, `get_var_def`,
+  `do_schema_map_conversion_on_python_stmt` (+ `..._one_stmt_on_python_stmt`),
+  `do_python_element_conversion`, `do_python_extra_conversion`,
+  `do_extra_drop_partition_change_conversion`. Faithful to Java, quirks included
+  (e.g. `_java_split` reproduces `String.split(sep,0)` trailing-empty drop; the
+  Java whitespace classes are preserved; the per-file `all_*_table_names` sink is
+  the existing M7a one, which produces the clean `.tablename.list` names).
+- **`java_regex` hardening (necessary for M9):** the `DSN-name` config patterns
+  use a mid-pattern global inline flag (`'(?i)Vertica…'`). Java allows it anywhere;
+  CPython only tolerates it at position 0 and **raises `re.error` from 3.11 on**.
+  Since `pyproject.toml` declares `requires-python >=3.8`, this was a latent crash
+  on a supported interpreter, so `java_regex` now hoists any global inline flag
+  group into the `flags` argument (scoped `(?i:…)`, lookarounds, named groups are
+  left untouched). Verified on 3.9; the hoist makes 3.11/3.12 correct too.
+- **Tests:** `tests/test_python_converters.py` (unit, intent-asserting) +
+  `tests/test_java_regex.py::test_mid_pattern_global_inline_flag_is_hoisted`.
+  Full suite **275 passed**.
+- **Not yet proven at M9a:** these are unit-level. The full-file fidelity (SQL
+  block extraction + the exact `.expect` bytes, incl. schema-map on/off, tablename,
+  manual-work, change-drop-partition, no-collateC, subdirs, 2-DSN) is **M9b**.
+
+#### M9b — ApplicationPythonMigrationJob + corpus regression ⬜
+- **Java source:** `ApplicationPythonMigrationJob` (incl.
+  `extractSQLThenConvert_generalWay`, the `'''…'''` block scanner).
+- **Context getters still to add (consumed by the job):** `get_manual_python_dir`,
+  `get_include_python`, `get_python_lib_file_path`,
+  `get_create_link_to_python_lib_file_path`, `get_do_schema_map_of_script`,
+  `get_job_sub_type` — all thin wrappers over fields the M3b CLI already populates.
+- **Acceptance:** per-mode diff against every `python_script/**/*.expect`.
 
 ### M10 — Remaining jobs + entrypoint ⬜
 - **Java sources:** `query/QueryJob`, `transfer/TransferJob`, `testdata/*`,
