@@ -493,7 +493,9 @@ def test_hdfs_path_export_and_load(monkeypatch):
     ctx.hdfs_tabledata_clean_user = "dba"; ctx.hdfs_tabledata_clean_action = "none"
 
     exec_sqls = []
-    monkeypatch.setattr(executor, "execute_new",
+    # the export uses execute_export_rows (reads "Rows Exported" from the result set,
+    # since EXPORT TO PARQUET returns a result set, not an update count)
+    monkeypatch.setattr(executor, "execute_export_rows",
                         lambda ctx, loc, sql: exec_sqls.append((loc, sql)) or 5)
     load_called = {}
     monkeypatch.setattr(DataMigrationJob, "_load_table_data",
@@ -515,10 +517,11 @@ def test_hdfs_path_export_and_load(monkeypatch):
     assert final == {"read": 5, "load": 5, "server": 5}
 
 
-def test_load_with_gpfdist_hdfs_builds_gphdfs_location(monkeypatch):
+def test_load_with_gpfdist_hdfs_builds_datalake_fdw_foreign_table(monkeypatch):
+    # The hdfs way reads the exported parquet via a datalake_fdw FOREIGN table over the
+    # shared server (created once in do_it), NOT a gphdfs/gpfdist EXTERNAL table.
     ctx = _ctx_online()
     ctx.data_migration_way = "hdfs"
-    ctx.hdfs_cluster_name = "paa_cluster"
     ctx.check_rowcount_after_insert = False
     monkeypatch.setenv("VT2HD_CONTAINER_HOST_IP", "1.2.3.4")  # avoid hostname lookup
 
@@ -531,7 +534,78 @@ def test_load_with_gpfdist_hdfs_builds_gphdfs_location(monkeypatch):
         "sv", 0, "s.t", "|")
 
     assert n == 1
-    create = [s for s in exec_sqls if "create external table" in s][0]
-    assert "gphdfs://tmp/datadir hdfs_cluster_name=paa_cluster" in create   # no leading slash
-    assert "FORMAT 'PARQUET'" in create
-    assert "gpfdist://" not in create                                        # not the csv path
+    create = [s for s in exec_sqls if "create foreign table" in s][0]
+    assert "create foreign table s.t_ext_sv_0 (like s.t) server v2s_hdfs_server" in create
+    assert "filePath '/tmp/datadir/'" in create     # leading + trailing slash
+    assert "format 'parquet'" in create
+    assert "compression 'snappy'" in create          # matches Vertica EXPORT default
+    assert "enableCache 'false'" in create
+    assert "gphdfs" not in create                    # old gphdfs path removed
+    assert "gpfdist://" not in create                # not the csv path
+    # the hdfs way drops a FOREIGN table, not an EXTERNAL table
+    assert any("drop foreign table if exists s.t_ext_sv_0" in s for s in exec_sqls)
+    assert not any("drop external table if exists s.t_ext_sv_0" in s for s in exec_sqls)
+
+
+def test_ensure_datalake_fdw_objects_builds_setup_ddl(monkeypatch):
+    # The one-time setup creates the extension, wrapper (if absent), server and user
+    # mapping with the server options from ctx (RPC port, auth, rpc protection).
+    ctx = _ctx_online()
+    ctx.hdfs_host = "nn1.example"
+    ctx.hdfs_rpc_port = "9000"
+    ctx.hdfs_auth_method = "simple"
+    ctx.hadoop_rpc_protection = "authentication"
+    ctx.dest_user = "gpadmin"
+    ctx.hdfs_read_user = "dbadmin"      # read exported 0660 files as their owner
+
+    sqls = []
+
+    class _Cur:
+        def execute(self, sql, *a):
+            sqls.append(sql)
+
+        def fetchone(self):
+            return None          # wrapper absent -> create it
+
+        def close(self):
+            pass
+
+    class _Conn:
+        def cursor(self):
+            return _Cur()
+
+    monkeypatch.setattr(connection, "get_connection_new", lambda ctx, loc: _Conn())
+    monkeypatch.setattr(connection, "close_connection_new", lambda c: None)
+
+    DataMigrationJob()._ensure_datalake_fdw_objects(ctx)
+
+    joined = " ".join(sqls)
+    assert "CREATE EXTENSION IF NOT EXISTS datalake_fdw" in joined
+    assert "CREATE FOREIGN DATA WRAPPER v2s_datalake_fdw HANDLER public.datalake_fdw_handler" in joined
+    assert "DROP SERVER IF EXISTS v2s_hdfs_server CASCADE" in joined
+    assert ("CREATE SERVER v2s_hdfs_server FOREIGN DATA WRAPPER v2s_datalake_fdw OPTIONS "
+            "(protocol 'hdfs', hdfs_namenodes 'nn1.example', hdfs_port '9000', "
+            "hdfs_auth_method 'simple', hadoop_rpc_protection 'authentication', "
+            "data_transfer_protocol 'false')") in joined
+    # mapping is FOR the dst role, but the HDFS read identity is the file owner
+    assert "CREATE USER MAPPING FOR gpadmin SERVER v2s_hdfs_server OPTIONS (user 'dbadmin')" in joined
+
+
+def test_do_it_hdfs_runs_datalake_fdw_setup_once(monkeypatch):
+    # do_it must set up the shared datalake_fdw objects once for the hdfs way, before
+    # the per-split work (so concurrent splits don't race on the shared server).
+    ctx = _ctx_online()
+    ctx.data_migration_way = "hdfs"
+    ctx.include_table = "s.t"
+
+    calls = {"setup": 0}
+    monkeypatch.setattr(DataMigrationJob, "_ensure_datalake_fdw_objects",
+                        lambda self, ctx: calls.__setitem__("setup", calls["setup"] + 1))
+    # stop after setup: make the per-table processing a no-op by failing table meta read
+    monkeypatch.setattr(executor, "get_table_meta",
+                        lambda conn, t: (_ for _ in ()).throw(RuntimeError("stop after setup")))
+    monkeypatch.setattr(connection, "get_connection", lambda ctx, loc: object())
+    monkeypatch.setattr(connection, "close_connection", lambda ctx, loc: None)
+
+    DataMigrationJob().do_it(ctx)
+    assert calls["setup"] == 1
