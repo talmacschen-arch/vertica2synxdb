@@ -268,3 +268,58 @@ def test_stat_column_missing_in_table_fails(monkeypatch):
     ctx.stat_column_value = "202601"
     _wire(monkeypatch, [(1,)], [(1,)], table_meta=_tm(("id", NUM_OID, False)))
     assert DataComparisonJob().do_it(ctx) is False
+
+
+# --------------------------------------------------------------------------- #
+# empty-table NULL aggregate — faithful to Java String + null = "null"         #
+# (regression for the M11 live-e2e port bug: an empty table's                  #
+#  sum(length(col)) is SQL NULL; the old `str + None` crashed and wrongly      #
+#  FAILed, where Java joins "null" and the two equal sides PASS)               #
+# --------------------------------------------------------------------------- #
+def test_read_compare_row_value_null_becomes_literal_null():
+    from vertica2synxdb.migrate.compare.data_comparison_job import _read_compare_row_value
+    # count=0 (non-null), sum(length)=NULL, trailing value present
+    cur = RecCursor([(0, None, 5)], [])
+    assert _read_compare_row_value(cur, 3) == "0,null,5"
+
+
+def test_read_compare_row_value_leading_null():
+    from vertica2synxdb.migrate.compare.data_comparison_job import _read_compare_row_value
+    # a leading NULL must not crash either (first value joined as "null")
+    cur = RecCursor([(None, 1)], [])
+    assert _read_compare_row_value(cur, 2) == "null,1"
+
+
+def test_read_compare_row_value_no_row_is_empty():
+    from vertica2synxdb.migrate.compare.data_comparison_job import _read_compare_row_value
+    cur = RecCursor([], [])
+    assert _read_compare_row_value(cur, 3) == ""
+
+
+def test_empty_table_sum_string_null_compares_equal(monkeypatch):
+    """End-to-end: empty table, sum(length(str)) is NULL on both sides. With the
+    count(*) prefix the aggregate row is (0, None); faithful to Java both sides
+    join to "0,null" and compare EQUAL -> PASS. This is the live-e2e empty_table
+    path and must NOT crash on `str + None`."""
+    ctx = _ctx()
+    ctx.compare_type = "specificColumn"
+    ctx.compare_column = "name"
+    ctx.compare_algorithm = "sum"
+    ctx.do_total_row_count_if_count_one_column = True      # prepend count(*)
+    src_exec, _ = _wire(monkeypatch, [(0, None)], [(0, None)],
+                        table_meta=_tm(("name", STR_OID, True)))
+    assert DataComparisonJob().do_it(ctx) is True
+    assert "sum(length(name))" in src_exec[0]
+
+
+def test_empty_vs_nonempty_null_aggregate_fails_not_crashes(monkeypatch):
+    """Guard the other half: NULL on one side, a real value on the other -> the
+    joined strings differ -> FAIL (not a crash, not a silent pass)."""
+    ctx = _ctx()
+    ctx.compare_type = "specificColumn"
+    ctx.compare_column = "name"
+    ctx.compare_algorithm = "sum"
+    ctx.do_total_row_count_if_count_one_column = True
+    _wire(monkeypatch, [(0, None)], [(1, 5)],
+          table_meta=_tm(("name", STR_OID, True)))
+    assert DataComparisonJob().do_it(ctx) is False

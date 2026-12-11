@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main (HEAD `e9f4703`). Only M11 (live-DB e2e validation) remains ⬜. Default suite 301 passed; the 12-scenario real-corpus regression (`V2H_CORPUS=1`) ran 12/12 byte-exact. Live infra is in place (source Vertica 25.3 CE, target Cloudberry/Lightning 2.5.5, HDFS round-trip) — M11 is not env-blocked; see risk register §5.**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a done (e2e harness + the `empty_table` model→data→compare pipeline is live-green against real Vertica 25.3 + Cloudberry/Lightning 2.5.5; one real compare port bug fixed). Default suite 306 passed, 12 skipped; the 12-scenario real-corpus regression (`V2H_CORPUS=1`) ran 12/12 byte-exact. Live infra is in place — M11 is not env-blocked; see risk register §5. Remaining: M11b–M11e (see M11 detail).**
 
 ---
 
@@ -41,7 +41,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M9b | `ApplicationPythonMigrationJob` + 6 job-facing ctx getters + full `.expect` corpus regression (12/12 modes, byte-exact) | ✅ merged | 2026-12-11 | PR #16 (284 passed) |
 | M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | ✅ merged | 2026-12-11 | PR #17 (merged) |
 | M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | ✅ merged | 2026-12-11 | PR #18 (`e9f4703`); default 301 passed |
-| M11 | e2e validation vs original corpus (live DB) | ⬜ | — | — |
+| M11 | e2e validation vs original corpus (live DB) | 🔵 | — | — |
+| &nbsp;&nbsp;↳ M11a | e2e harness + empty_table pipeline (live-green) | ✅ | 2026-12-11 | this PR |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -489,12 +490,54 @@ redacted, a security not a sensitivity matter).
   offline-model test pre-creates the output dir. Wire the folder creation into
   `__main__`/logging when the model path is exercised for real.
 
-### M11 — E2E validation vs original corpus (live DB) ⬜
+### M11 — E2E validation vs original corpus (live DB) 🔵 (M11a done)
 - **Java sources:** the `testenv_init_script/*.sql` + online `*.sh` + the
   `output-data-online/**` / `output-model-online/**` `.expect`, now archived under
   `tests/fixtures/java_e2e/`.
 - **Acceptance:** key scenarios produce output consistent with the Java tool on
-  a live Vertica + SynxDB environment.
+  a live Vertica + SynxDB environment. (Note: this is *consistent*, not blind
+  byte-exact — the Java online corpus was produced against the Enterprise
+  disaggregated target; the `_4x` scenario variants are N/A for our MPP target.)
+
+#### M11a — e2e harness + first live pipeline ✅ (2026-12-11)
+- **`tests/e2e_m11.py`** — a Python driver replacing the Java shell harness
+  (`bin/run.sh` + `run_e2e_test.sh` + `test_scenario_scripts/*.sh`). Each Java
+  `run.sh --job-type …` becomes one in-process `run_tool()` call; a scenario is a
+  sequence of them with exit-code checks, exactly like the shell `if [ $? != 0 ]`.
+  - **In-process, not subprocess:** reproduces `__main__.main`, injecting the
+    passwords into the context *after* `cli.process` parses the config (there is
+    no `--source-pwd`/`--dest-pwd` CLI option, and `cli.process` opens no DB
+    connection). The generated config carries a **blank** password, so **no
+    secret is written to disk** — important since this repo is PUBLIC.
+  - **Nothing hard-coded about the env:** every connection field (host/port/user/
+    db/password) comes from environment variables, like `tests/live_smoke_*.py`.
+  - Config generated into a scratch dir from the Java `v2h-current.json`.
+- **`test_empty_table` scenario (model → data → compare) is LIVE-GREEN** against
+  source Vertica 25.3 + target Cloudberry/Lightning 2.5.5 (incl. the auto-compare
+  Java runs after a data job). Target DDL verified correct for MPP:
+  `PARTITION BY LIST(statis_date)` (native PG14) + hash `DISTRIBUTED BY(statis_date)`.
+- **3 MPP-vs-Enterprise differences handled in the harness-generated config**
+  (not product code): (1) `tablespace-name-optional=true` — the MPP target has no
+  tablespace, while the Java default `false` forces a `tablespace-name` on model/
+  python jobs (cli.py:559-564, built for the Enterprise disaggregated target);
+  (2) strip `dest-properties`'s `preferQueryMode=simple` — an opengauss JDBC
+  property that `connection.py` turns into the libpq option `-c preferQueryMode=
+  simple`, which Cloudberry/PG14 rejects ("unrecognized configuration parameter");
+  (3) schema pass-through (`do-schema-map-in-script=false`).
+- **1 real port bug fixed in product code** — `migrate/compare/data_comparison_job.py`
+  `_read_compare_row_value`: an empty table's `sum(length(col))` is SQL NULL on both
+  sides; the old `str + None` crashed and wrongly reported FAIL. Java `getString`
+  returns `null` and `String + null` yields the literal `"null"`, so both sides
+  join to the identical `"0,…,null,…"` and the compare PASSES. Fixed to emit
+  `"null"` for a NULL (verified against Java `DataComparisonJob.java:341-345`).
+  Regression covered by 5 new unit tests. **Full suite: 306 passed, 12 skipped.**
+- **Deferred to later M11 sub-tasks:** M11b (port `testenv_init_script` to build
+  all `csapdws`/`csaprp` source tables + seed data on Vertica — the empty_table
+  source table is already built), M11c (the ~20 non-HDFS model/data/compare
+  scenarios + `.expect` alignment), M11d (HDFS/datalake_fdw scenarios), M11e
+  (negative + python-online + wrap-up). Known risk still open: `db_init.sql`'s
+  GP-legacy `pg_partitions` + `alter table … add partition` helpers on the
+  PG14-native-partitioning Cloudberry target (not needed by empty_table).
 
 ---
 
