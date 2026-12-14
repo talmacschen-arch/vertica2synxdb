@@ -54,9 +54,3 @@ PORTING_PLAN.md          # phased plan + status
 pip install -r requirements.txt
 PYTHONPATH=src python -m pytest -q
 ```
-
-## Relationship to the original
-
-The predecessor Java tool is the reference implementation. Each Python
-module names the Java class it is ported from in its module docstring, so the
-two can be cross-checked.
