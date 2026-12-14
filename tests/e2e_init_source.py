@@ -11,7 +11,7 @@ scenarios have real tables + data to migrate.
 Design decisions (M11b, see PORTING_PLAN / memory):
 
   * **Source only.** The target side is NOT touched here — per the "direction 1"
-    decision the target db ``db1test_hashdata`` and its compatibility UDF pack
+    decision the target db ``db1test_synxdb`` and its compatibility UDF pack
     (``add_partition`` / ``drop_partition`` / ``pg_partitions`` / ``purge_table`` /
     ``nvl`` / ... ) are hand-maintained by the user; we never drop/recreate it and
     never port ``db_init.sql`` / ``test-init-drop-create-db.sh``.
@@ -79,7 +79,7 @@ DEFERRED = {
     "csapdws.boundrary_data_2.table.sql": "COPY block (boundary scenarios, ~M11c)",
     "public.tb_dirty_data.sql": "raw 0x01 bytes (dirty-data scenario, ~M11c)",
     "public.tb_dirty_data_2.has0x00.sql": "raw 0x00/0x01 bytes (dirty-0x00 scenario, ~M11c)",
-    "db_init.sql": "TARGET UDF pack — hand-maintained on db1test_hashdata (not ported)",
+    "db_init.sql": "TARGET UDF pack — hand-maintained on db1test_synxdb (not ported)",
     "db_init_hdfs.sql": "TARGET HDFS UDFs — hand-maintained (not ported)",
 }
 

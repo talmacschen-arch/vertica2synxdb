@@ -45,7 +45,7 @@ then
 fi
 
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.specify.part.col.result.expect  "; echo "";
 
@@ -74,7 +74,7 @@ then
 fi
 
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.ignore.part.col.result.expect  "; echo "";
 

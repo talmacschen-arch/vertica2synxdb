@@ -28,7 +28,7 @@ fi
 
 ## verify,
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.result.expect  "; echo "";
 diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.result.expect
@@ -59,7 +59,7 @@ fi
 
 # \d for column table, does not show compression etc options, \d+ does show, so add \d+ too
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.column.result.expect  "; echo "";
 diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.column.result.expect
@@ -74,7 +74,7 @@ else
   echo "model migration, result [pass]"
 fi
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d+ ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d+ ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.column.detail.result.expect  "; echo "";
 diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.column.detail.result.expect

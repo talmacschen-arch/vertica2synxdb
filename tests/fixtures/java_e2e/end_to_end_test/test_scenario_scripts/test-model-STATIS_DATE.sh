@@ -27,7 +27,7 @@ fi
 
 ## verify,
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d ${table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d ${table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.result.expect  "; echo "";
 diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.result.expect
@@ -72,7 +72,7 @@ echo ""
 echo '======= test when "--drop-before-create rename",  existing tables are indeed renamed , by checking whether such table exist (vt2hd_)'
 
 #
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "drop schema csaprp cascade;"
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "drop schema csaprp cascade;"
 
 # in in a clean state, no table to rename
 ${run_script}  --config ${config_file} --job-type model --create-schema-if-not-exist true  --drop-before-create rename --include-table ${table_name}  --source-warehouse self_test_source --target-warehouse self_test_target_no_schema_map_to_account
@@ -85,7 +85,7 @@ then
   exit $run_result_code
 fi
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d csaprp. " > test_run_result/${this_script}-all-table.before.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d csaprp. " > test_run_result/${this_script}-all-table.before.result
 
 # next time, theree would have rename
 ${run_script}  --config ${config_file} --job-type model --create-schema-if-not-exist true  --drop-before-create rename --include-table ${table_name}  --source-warehouse self_test_source --target-warehouse self_test_target_no_schema_map_to_account
@@ -100,7 +100,7 @@ fi
 
 ## verify,
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "\d csaprp. " > test_run_result/${this_script}-all-table.after.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "\d csaprp. " > test_run_result/${this_script}-all-table.after.result
 
 echo ""
 echo "==> cat test_run_result/${this_script}-all-table.before.result"

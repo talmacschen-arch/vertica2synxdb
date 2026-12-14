@@ -41,7 +41,7 @@ check_run_result_code_expect_fail()
 check_total_row_count()
 {
 
-    psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -a -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+    psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -a -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
     echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-data-online/${this_script}-${table_name}.4rows.expect  "; echo "";
 
