@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. Remaining: M11c–M11e (see M11 detail).**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). Remaining: M11c-1b (schema-MAP), M11c-2/3, M11d (HDFS), M11e (python).**
 
 ---
 
@@ -43,7 +43,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | ✅ merged | 2026-12-11 | PR #18 (`e9f4703`); default 301 passed |
 | M11 | e2e validation vs original corpus (live DB) | 🔵 | — | — |
 | &nbsp;&nbsp;↳ M11a | e2e harness + empty_table pipeline (live-green) | ✅ | 2026-12-11 | PR #20 |
-| &nbsp;&nbsp;↳ M11b | source-init (build+seed source tables) + first real-data pipeline (live-green) | ✅ | 2026-12-14 | this PR |
+| &nbsp;&nbsp;↳ M11b | source-init (build+seed source tables) + first real-data pipeline (live-green) | ✅ | 2026-12-14 | PR #21 |
+| &nbsp;&nbsp;↳ M11c-1 | pass-through model→data→compare scenarios (dist/partition/orientation/vsql/multi-period/multi-table/dup-dist/pk-uk/diff-target-name), live-green | ✅ | 2026-12-14 | this PR |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -591,6 +592,46 @@ redacted, a security not a sensitivity matter).
 - **Known risk still open (unchanged):** `db_init.sql`'s GP-legacy helpers were the
   M11a risk — now resolved on the target by the user's UDF pack (above). Remaining
   M11c/M11d work still needs the COPY/dirty-byte source loader.
+
+#### M11c-1 — pass-through model→data→compare scenarios ✅ (2026-12-14)
+- **Scope: the "decision A" pass-through slice of M11c** — target schema = source
+  schema, `do-schema-map-in-script=false`; the schema-MAP feature (`csapdws`→mapped
+  warehouse) is **deferred to M11c-1b**. These are the non-HDFS `model`/`data`/
+  `compare` scenario scripts whose only variation is CLI flags, run live against the
+  SynxDB4 target. All 8 sub-scenarios **live-green** (`tests/e2e_m11.py c1`), full
+  unit suite **306 passed / 12 skipped**:
+  - `pipeline` — 4 distribution/partition variants (default, `--no-partition`,
+    `--table-distribution-column DISTRIBUTED_REPLICATED`, `…_RANDOMLY`);
+  - `pipeline_orientation` — `--orientation column` variants;
+  - `pipeline_vsql` — the `select-vsql` data way (**surfaced the HEADER bug below**);
+  - `multiple_period` — multi `--stat-column-value` periods;
+  - `multi_table` — anchor + `tb_dws_ct_vona_commu_day_2`, `--compare-lastN 5`;
+  - `dup_dist_col` — duplicate distribution column (0-row table);
+  - `pk_uk` — loop `t_pk`/`t_uk`, delete+reload with target-count asserts (0 then 9),
+    `--try-get-data-anyway`;
+  - `diff_target_table_name` — `--target-table`, target-count asserts (0 then 100).
+- **1 real port bug fixed (`_load_with_gpfdist` HEADER guard).** Java's gpfdist load
+  path forces `headerClause=""` **and** `setColumnValueHeader(false)` for
+  `select-vsql` (vsql writes tuples-only `-At`, so its file has **no** header row);
+  the Python port kept this guard in `_load_with_copy_from` but **dropped it in
+  `_load_with_gpfdist`**. Result: the external table was created with `HEADER`, which
+  skips the first **data** row → a vsql load of N rows loaded N-1 (100→99), and the
+  post-load row-count check correctly failed. Restored the guard (faithful to Java).
+  Not reachable before M11c because no earlier live test exercised the vsql+gpfdist
+  combination on non-empty data.
+- **1 test-env accommodation (not a port bug): vsql benign-stderr tolerance.** The
+  single-node CE **source** (k=0) emits a benign `WARNING 6046 … 0-safe` on every
+  connect; vsql prints it to stderr and the start-detection (Java-faithful: tolerates
+  only a `license` line) called it a failure. Added a ctx knob
+  `vsql_benign_stderr_markers` (**default empty = exact Java behaviour**); the harness
+  sets it to tolerate `0-safe` (override via `V2S_VSQL_BENIGN_STDERR`). Same pattern
+  as the M7c `vsql_load_balance` knob: product default unchanged, test env opts in.
+- **Harness (`tests/e2e_m11.py`): M11c-0 additions** — `_env_bool`/`_dst_conn`
+  (psycopg2 from `V2S_DST_*`)/`assert_target_count` helpers; inject
+  `vsql_load_balance=false` (this box's K8s-LB source) and the benign-stderr markers.
+- **source-init idempotency fix:** the two `csaprp.*.create_table.sql` files carry no
+  `drop table if exists` (unlike the csapdws ones), so re-runs hit "already exists".
+  Added them to the runner's `PRE_DROP` list (fixtures still untouched).
 
 ---
 

@@ -160,6 +160,11 @@ class JobContext:
         # unreachable backend) -C makes vsql's SSL negotiation time out. Default True
         # preserves Java behaviour.
         self.vsql_load_balance: bool = True
+        # Extra stderr substrings to treat as benign when deciding whether vsql
+        # "started" (Java only ever tolerated a "license" line). Default EMPTY =
+        # exact Java behaviour; a caller can add e.g. "0-safe" for a single-node
+        # (k=0) CE source cluster that emits a benign WARNING 6046 on every connect.
+        self.vsql_benign_stderr_markers: list = []
         self.print_log_to_console: bool = False
         self.use_meta_db: bool = False
 
@@ -488,6 +493,9 @@ class JobContext:
 
     def is_vsql_load_balance(self) -> bool:
         return self.vsql_load_balance
+
+    def get_vsql_benign_stderr_markers(self) -> list:
+        return self.vsql_benign_stderr_markers
 
     # ---- dest conn info used in data-comparison log/flow (M8) ----
     def get_dest_host(self) -> Optional[str]:

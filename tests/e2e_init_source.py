@@ -48,11 +48,16 @@ _INIT = os.path.join(_HERE, "fixtures", "java_e2e", "end_to_end_test",
 # mirror of the Java assets.
 ENSURE_SCHEMAS = ["csapdws", "csaprp", "xx1", "yy1"]
 
-# Derived tables a seed file creates via ``select * into <t> from ...`` with no
-# preceding ``drop`` — not idempotent on their own, so the runner drops them up
-# front to keep re-runs clean (the Java flow sidestepped this by recreating the
-# whole db each run). We do NOT edit the fixtures.
-DERIVED_DROP = ["csapdws.tb_dws_ct_vona_commu_day_2"]
+# Tables the runner drops up front because their source file is NOT idempotent on
+# its own (no preceding ``drop``): the ``select * into <t>`` derived copy, and the
+# two csaprp ``.create_table.sql`` files (which — unlike the csapdws ones — carry
+# neither ``create schema`` nor ``drop table if exists``). The Java flow sidestepped
+# this by recreating the whole db each run. We do NOT edit the fixtures.
+PRE_DROP = [
+    "csapdws.tb_dws_ct_vona_commu_day_2",
+    "csaprp.tb_rp_ct_vona_busi_hand_succ_day3",
+    "csaprp.tb_rp_ct_vona_busi_hand_succ_day4",
+]
 
 # Clean-set source files, in apply order (create_table before its testdata).
 CLEAN_FILES = [
@@ -206,9 +211,9 @@ def main(argv=None):
             for sch in ENSURE_SCHEMAS:
                 cur.execute("CREATE SCHEMA IF NOT EXISTS %s" % sch)
                 print("  schema %s" % sch)
-            for tbl in DERIVED_DROP:
+            for tbl in PRE_DROP:
                 cur.execute("DROP TABLE IF EXISTS %s" % tbl)
-                print("  pre-drop derived %s" % tbl)
+                print("  pre-drop %s" % tbl)
             print("== applying clean-set source files ==")
             for fn in CLEAN_FILES:
                 path = os.path.join(_INIT, fn)
