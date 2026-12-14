@@ -118,6 +118,46 @@ def assert_target_count(table, expected):
     return 1
 
 
+def _dst_exec(sql):
+    """Run a DDL/admin statement on the target (autocommit), e.g. the Java scripts'
+    ``psql -c "drop schema … cascade"`` / ``alter table … add column …``."""
+    conn = _dst_conn()
+    try:
+        conn.autocommit = True
+        conn.cursor().execute(sql)
+    finally:
+        conn.close()
+
+
+def _dst_scalar(sql, params=None):
+    conn = _dst_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def assert_target_exists(table, want=True):
+    """Assert a schema-qualified target table exists (or not)."""
+    exists = _dst_scalar("select to_regclass(%s) is not null", (table,))
+    ok = (exists == want)
+    print("  -> assert target %s exists=%s (want %s): result [%s]"
+          % (table, exists, want, "pass" if ok else "fail"))
+    return 0 if ok else 1
+
+
+def assert_target_amname(table, want):
+    """Assert the target table's access method (heap = row, ao_column = column)."""
+    am = _dst_scalar("""select am.amname from pg_class c
+        left join pg_am am on am.oid = c.relam where c.oid = %s::regclass""", (table,))
+    ok = (am == want)
+    print("  -> assert target %s amname=%s (want %s): result [%s]"
+          % (table, am, want, "pass" if ok else "fail"))
+    return 0 if ok else 1
+
+
 # --------------------------------------------------------------------------- #
 # config generation                                                           #
 # --------------------------------------------------------------------------- #
@@ -678,6 +718,132 @@ def scenario_c2(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# M11c-2b — model-only --drop-before-create semantics, --orientation column,    #
+# and target-wider-than-source. Verified via catalog/behaviour (the Java        #
+# \d-vs-expect diffs are Enterprise-targeted and won't byte-match SynxDB4).     #
+# --------------------------------------------------------------------------- #
+_DAY4 = "csaprp.tb_rp_ct_vona_busi_hand_succ_day4"
+_DAY3 = "csaprp.tb_rp_ct_vona_busi_hand_succ_day3"
+# vt2hd_ rename tables left in csaprp after the 2nd rename of the (statis_date-
+# partitioned) day4 table. Baselined live on SynxDB4 = 3 (the renamed parent +
+# its 2 native partition children _1_prt_p_20230920 / _20230921). Java's psql \d
+# counted 5 on the old Enterprise target (different partition-child structure);
+# the rename behaviour is correct — only the arch-specific child count differs.
+_RENAME_COUNT = 3
+
+
+def _model(config, table, target_wh, *extra):
+    return run_tool(["--config", config, "--job-type", "model",
+                     "--create-schema-if-not-exist", "true", "--include-table", table,
+                     "--source-warehouse", "self_test_source",
+                     "--target-warehouse", target_wh, *extra])
+
+
+def _vt2hd_day4_count():
+    return _dst_scalar("""select count(*) from pg_tables
+        where schemaname='csaprp' and tablename like 'vt2hd%%'
+          and tablename like '%%tb_rp_ct_v%%' and tablename like '%%day4%%'""")
+
+
+def scenario_model_statis_date(config):
+    """Port of test-model-STATIS_DATE.sh on csaprp.…day4 (pass-through target):
+    verify --drop-before-create semantics behaviourally —
+      1. drop-before-create true -> pass, table exists;
+      2. default (no drop) on an EXISTING table -> MUST fail;
+      3. drop-before-create true -> pass;
+      4. drop schema; rename on a clean schema -> pass, NO vt2hd_ tables;
+      5. rename again (table exists) -> pass, vt2hd_ rename tables present."""
+    wh = "self_test_target_no_schema_map_to_account"   # schema-name empty -> csaprp passes through
+    if _model(config, _DAY4, wh, "--drop-before-create", "true") != 0:
+        return 1
+    if assert_target_exists(_DAY4) != 0:
+        return 1
+    rc = _model(config, _DAY4, wh)                      # no drop, table exists -> must fail
+    print("  -> model (no drop) on existing table rc=%d (want !=0): result [%s]"
+          % (rc, "pass" if rc != 0 else "fail"))
+    if rc == 0:
+        return 1
+    if _model(config, _DAY4, wh, "--drop-before-create", "true") != 0:
+        return 1
+    _dst_exec("drop schema if exists csaprp cascade")
+    if _model(config, _DAY4, wh, "--drop-before-create", "rename") != 0:
+        return 1
+    n0 = _vt2hd_day4_count()
+    print("  -> after rename on clean schema: vt2hd_*day4 count=%d (want 0)" % n0)
+    if n0 != 0:
+        return 1
+    if _model(config, _DAY4, wh, "--drop-before-create", "rename") != 0:
+        return 1
+    n1 = _vt2hd_day4_count()
+    print("  -> after 2nd rename: vt2hd_*day4 count=%d (want %d): result [%s]"
+          % (n1, _RENAME_COUNT, "pass" if n1 == _RENAME_COUNT else "fail"))
+    return 0 if n1 == _RENAME_COUNT else 1
+
+
+def scenario_model_statis_month(config):
+    """Port of test-model-statis_month.sh on csaprp.…day3 (statis_month-partitioned)
+    -> csapXXX.…day3 (schema-name collapse). Row model then --orientation column;
+    assert the target exists and its access method flips ao_row -> ao_column."""
+    wh = "self_test_target_schema_name"               # schema-name=csapXXX
+    tgt = "csapXXX.tb_rp_ct_vona_busi_hand_succ_day3"
+    if _model(config, _DAY3, wh, "--drop-before-create", "true") != 0:
+        return 1
+    # SynxDB4 creates these migrated tables append-only ROW (ao_row) by default;
+    # --orientation column flips them to append-only COLUMN (ao_column).
+    if assert_target_exists(tgt) != 0 or assert_target_amname(tgt, "ao_row") != 0:
+        return 1
+    if _model(config, _DAY3, wh, "--drop-before-create", "true", "--orientation", "column") != 0:
+        return 1
+    return assert_target_amname(tgt, "ao_column")
+
+
+def scenario_hd_has_more_cols(config):
+    """Port of test_pipeline_model_data_compare_case_hd_has_more_cols_new.sh:
+    migrate csapdws.t_datasplit, ALTER the TARGET to add 3 columns absent on the
+    source, then re-migrate — proving a wider target still loads and compares.
+    (The leading clean_hdfs curl is a stray HDFS cleanup, not a data job → dropped.)"""
+    tgt = "csapdws.t_datasplit"                        # self_test_target is pass-through
+
+    def data_then_compare():
+        rc = run_tool(["--config", config, "--job-type", "data", "--include-table", _T_SPLIT,
+                       "--stat-column", "statis_date", "--stat-column-value", "20231122",
+                       "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+        if rc != 0:
+            return rc
+        return run_tool(["--config", config, "--job-type", "compare", "--include-table", _T_SPLIT,
+                         "--stat-column", "statis_date", "--stat-column-value", "20231122",
+                         "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+
+    if _model(config, _T_SPLIT, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    if data_then_compare() != 0:
+        return 1
+    _dst_exec("alter table %s add column c_xx_1 int, add column c_xx_2 timestamp, "
+              "add column c_xx_3 varchar" % tgt)
+    ncols = _dst_scalar("select count(*) from information_schema.columns "
+                        "where table_schema='csapdws' and table_name='t_datasplit'")
+    print("  -> after ALTER add 3 cols: target col count=%d (want 7): result [%s]"
+          % (ncols, "pass" if ncols == 7 else "fail"))
+    if ncols != 7:
+        return 1
+    return data_then_compare()
+
+
+_C2B = ["model_statis_date", "model_statis_month", "hd_has_more_cols"]
+
+
+def scenario_c2b(config):
+    """Run the whole M11c-2b group; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _C2B:
+        print("\n---- c2b sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -713,6 +879,10 @@ SCENARIOS = {
     "data_extra_where": scenario_data_extra_where,
     "data_split": scenario_data_split,
     "c2": scenario_c2,
+    "model_statis_date": scenario_model_statis_date,
+    "model_statis_month": scenario_model_statis_month,
+    "hd_has_more_cols": scenario_hd_has_more_cols,
+    "c2b": scenario_c2b,
 }
 
 

@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). Remaining: M11c-2b (model-only + hd-has-more-cols), M11c-3 (boundary/dirty/partition), M11d (HDFS), M11e (python, incl. the per-table CSV schema-map = mechanism B).**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. Remaining: M11c-3 (boundary/dirty/partition — needs the COPY/dirty-byte source loader), M11d (HDFS), M11e (python, incl. the per-table CSV schema-map = mechanism B).**
 
 ---
 
@@ -46,7 +46,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11b | source-init (build+seed source tables) + first real-data pipeline (live-green) | ✅ | 2026-12-14 | PR #21 |
 | &nbsp;&nbsp;↳ M11c-1 | pass-through model→data→compare scenarios (dist/partition/orientation/vsql/multi-period/multi-table/dup-dist/pk-uk/diff-target-name), live-green | ✅ | 2026-12-14 | PR #22 |
 | &nbsp;&nbsp;↳ M11c-1b | schema-MAP remap (schema-name collapse csapdws→csapXXX; schema-map JSON xx1→yy1) model→data→compare, live-green | ✅ | 2026-12-14 | PR #23 |
-| &nbsp;&nbsp;↳ M11c-2 | data-path flag variants (batch-size, separator, extra-where, data-split), live-green | ✅ | 2026-12-14 | this PR |
+| &nbsp;&nbsp;↳ M11c-2 | data-path flag variants (batch-size, separator, extra-where, data-split), live-green | ✅ | 2026-12-14 | PR #24 |
+| &nbsp;&nbsp;↳ M11c-2b | model-only (drop-before-create semantics + rename, --orientation column) + target-wider-than-source, live-green (catalog-verified) | ✅ | 2026-12-14 | this PR |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -699,6 +700,40 @@ redacted, a security not a sensitivity matter).
   (`_SCRIPTS`). `test_data_split_new.sh` is byte-identical to `test_data_split.sh`
   (ported once); `test_data_migration_way_big_dataset.sh` (perf_test1 COPY + HDFS) and
   the HDFS tail of `hd_has_more_cols` move to c-3 / M11d. Full suite **306 passed**.
+
+#### M11c-2b — model-only semantics + target wider than source ✅ (2026-12-14)
+- **The model-only slice of M11c-2.** The Java scripts verify these by diffing psql
+  `\d` / `\d+` output against `output-model-online/*.result.expect` — but those
+  expects were captured on the old **Enterprise** target and will not byte-match
+  SynxDB4's `\d` (different storage + partition-child formatting). So, per the M11
+  acceptance methodology (consistent with Java, not blind byte-exact), these assert
+  **catalog/behavioural** state via psycopg2 instead. 3 sub-scenarios, all LIVE-GREEN
+  (`e2e_m11.py c2b`):
+  - `model_statis_date` (`csaprp.…day4`, pass-through target) — the
+    `--drop-before-create` state machine: (1) `true` → pass + table exists;
+    (2) **default/no-drop on an existing table → MUST fail** (the model job's
+    `create table` errors; asserted rc≠0 — this is the one place an expected job
+    FAIL is a PASS); (3) `true` → pass; (4) drop schema, `rename` on a clean schema
+    → pass + **no** `vt2hd_` tables; (5) `rename` again → pass + `vt2hd_` rename
+    tables present. **Rename count baselined live = 3** (the renamed parent +
+    its 2 native partition children `_1_prt_p_20230920/_20230921`); Java's `\d`
+    counted 5 on Enterprise — the rename behaviour is correct, only the arch-specific
+    child count differs.
+  - `model_statis_month` (`csaprp.…day3`, statis_month-partitioned → `csapXXX.…day3`
+    via schema-name collapse) — default model creates the table **append-only row**
+    (`pg_am.amname = ao_row`), and `--orientation column` flips it to **ao_column**;
+    both asserted from the catalog. (On SynxDB4 these migrated tables default to
+    `ao_row`, not heap.)
+  - `hd_has_more_cols` (port of `…hd_has_more_cols_new.sh`) — model+data+compare on
+    `csapdws.t_datasplit`, then `ALTER … ADD` 3 columns the source lacks (via
+    psycopg2; assert the target now has 7 columns), then re-migrate: data+compare
+    still PASS, proving a **wider target** loads and compares on the common columns.
+    The script's leading `clean_hdfs` webhdfs `curl` is a stray cleanup, not a data
+    job, so it is dropped.
+- **No product change** — pure coverage. New harness helpers: `_dst_exec` (target
+  DDL), `_dst_scalar`, `assert_target_exists`, `assert_target_amname`. Full suite
+  **306 passed / 12 skipped**. (`test-model-STATIS_DATE.sh` drops+recreates the
+  target `csaprp` schema as part of the rename test — non-destructive to the db.)
 
 ---
 
