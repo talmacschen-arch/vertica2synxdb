@@ -265,9 +265,9 @@ run_test $case_id
 
 # start gpfdist
 
-# with respect to v2h-1.0.0.template.json,   "separate-gpfdist-datadir": "/home/gpadmin/gpfdist_data_dir_1/vertica2hashdata_gpfdist",
+# with respect to v2h-1.0.0.template.json,   "separate-gpfdist-datadir": "/home/gpadmin/gpfdist_data_dir_1/vertica2synxdb_gpfdist",
 rm -rf /home/gpadmin/gpfdist_data_dir_1/
-mkdir -p /home/gpadmin/gpfdist_data_dir_1/vertica2hashdata_gpfdist
+mkdir -p /home/gpadmin/gpfdist_data_dir_1/vertica2synxdb_gpfdist
 
 ../lib/gphome/bin/gpfdist -d /home/gpadmin/gpfdist_data_dir_1/ -p 8081 -l /home/gpadmin/gpfdist_data_dir_1/gpfdist.log  -m 268435456 &
 

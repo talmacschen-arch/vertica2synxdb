@@ -862,103 +862,103 @@
     "DSN-name": [
       {
         "from": "'(?i)VerticaRP'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaDM'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaDWS'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaDIM'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaSI'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaDW'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
 
       {
         "from": "'(?i)VerticaHZJ'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)Vertica'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)verticaDWD'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaDWV'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)verticaDWYK'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)verticaRPYK'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaRPYK'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaSJS'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaWXF'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaZF'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaZhangk'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)VerticaZHZ'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       },
       {
         "from": "'(?i)mddc_dpda'",
-        "to": "'HashDataCloudVersion'",
+        "to": "'SynxCloudVersion'",
         "match-type": "regex"
       }
     ],

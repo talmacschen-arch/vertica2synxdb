@@ -49,21 +49,21 @@ try:
     #**********************************
     #判断数据源是否存在
     #**********************************
-    #hdRP='HashDataCloudVersion_xxx'
-    #hdRP='HashDataCloudVersion_xxx'
-    hdRP='HashDataCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
-    hdRP='HashDataCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
-    hdRP='HashDataCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
-    hdRP='HashDataCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
-    hdRP='HashDataCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
     taskPosition="判断数据源1"

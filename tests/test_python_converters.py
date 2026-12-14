@@ -121,7 +121,7 @@ def _dsn_elements():
         "import-name": [],
         "variable-name": [],
         "DSN-name": [
-            {"from": "'(?i)VerticaDM'", "to": "'HashDataCloudVersion'", "match-type": "regex"},
+            {"from": "'(?i)VerticaDM'", "to": "'SynxCloudVersion'", "match-type": "regex"},
         ],
         "python-function": [],
     }
@@ -140,7 +140,7 @@ def test_python_element_conversion_inserts_connection():
         'taskPosition=""',
         'conn=""',
         "try:",
-        "    hdRP='HashDataCloudVersion'",
+        "    hdRP='SynxCloudVersion'",
         "    conn=gethdConn(name,hdRP,conn,dates,taskPosition)",
         "    query=vQueryExe(verticasql,name,conn,dates,taskPosition)",
     ]
