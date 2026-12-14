@@ -39,6 +39,15 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
+
+# gpfdist (the default data-migration way) is invoked by bare name "gpfdist", but
+# it is not on PATH on the SynxDB box; prepend its bin dir, exactly like
+# tests/live_smoke_m7b.py. Overridable via V2S_GPFDIST_BIN_DIR. (The target
+# segments fetch over HTTP from this host's gpfdist, so this host must be
+# reachable from the cluster — on the SynxDB coordinator host it is.)
+_GPFDIST_BIN_DIR = os.environ.get("V2S_GPFDIST_BIN_DIR", "/usr/local/synxdb4/bin")
+if os.path.isdir(_GPFDIST_BIN_DIR) and _GPFDIST_BIN_DIR not in os.environ.get("PATH", ""):
+    os.environ["PATH"] = _GPFDIST_BIN_DIR + ":" + os.environ.get("PATH", "")
 # Make the package importable straight from a checkout (not -I; we need the
 # user site-packages where vertica_python / psycopg2 live — see memory note).
 sys.path.insert(0, os.path.join(_REPO, "src"))
@@ -166,22 +175,16 @@ def run_tool(argv):
     ctx.source_pwd = _env("V2S_SRC_PWD", required=True)
     ctx.dest_pwd = _env("V2S_DST_PWD", required=True)
 
-    # M10.1 known gap: the entrypoint does not create the model/data IO dirs
-    # (Java does this in LogUtility.init). Pre-create them so an online model
-    # run that writes extracted DDL does not crash on a missing folder.
-    for d in (ctx.get_output_folder_model(), ctx.get_input_folder_model(),
-              ctx.get_input_folder_data()):
-        try:
-            os.makedirs(d, exist_ok=True)
-        except Exception:
-            pass
-
     log_opened = False
     try:
         if ctx.log_folder:
             log_utility.init(ctx.get_log_folder(), ctx.get_job_logs_dir(),
                              ctx.job_id, ctx.print_log_to_console)
             log_opened = True
+            # Create the model/data/python/testdata/gpfdist IO folders, exactly
+            # as the real entrypoint does (Java LogUtility.init). The gpfdist log
+            # dir in particular must exist before a data job starts gpfdist.
+            entry.init_io_folders(ctx)
         sysdb.init(ctx)                      # no-op when use_meta_db is False
         result = entry.run(ctx)
     except Exception:
@@ -238,8 +241,34 @@ def scenario_empty_table(config):
     ])
 
 
+def scenario_commu_day(config):
+    """M11b acceptance anchor: model -> data -> compare over a REAL-DATA
+    partitioned table (``csapdws.tb_dws_ct_vona_commu_day``, seeded by
+    ``tests/e2e_init_source.py``; 5 partitions x 100 rows). Unlike empty_table
+    this exercises a non-trivial compare (sum/length/count over real rows),
+    which is what empty_table could not. Migrates one partition (statis_date
+    20230920 = 100 rows)."""
+    t = "csapdws.tb_dws_ct_vona_commu_day"
+    v = "20230920"
+    return _pipeline(config, [
+        ("model", ["--job-type", "model",
+                   "--create-schema-if-not-exist", "true",
+                   "--drop-before-create", "true",
+                   "--include-table", t]),
+        ("data", ["--job-type", "data",
+                  "--include-table", t,
+                  "--stat-column", "statis_date",
+                  "--stat-column-value", v]),
+        ("compare", ["--job-type", "compare",
+                     "--include-table", t,
+                     "--stat-column", "statis_date",
+                     "--stat-column-value", v]),
+    ])
+
+
 SCENARIOS = {
     "empty_table": scenario_empty_table,
+    "commu_day": scenario_commu_day,
 }
 
 

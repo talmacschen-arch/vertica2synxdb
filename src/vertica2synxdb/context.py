@@ -581,7 +581,14 @@ class JobContext:
         return self.get_log_folder() + SEP + "job_logs"
 
     def get_input_folder_data_hdfs(self) -> str:
-        p = self.hdfs_folder_root + SEP + self.folder_subdir + SEP + self.input_folder_data
+        # Mirror Java string concatenation semantics: a null operand stringifies
+        # to the literal "null" (JobContext.getInputFolderDataHdfs). On a NON-HDFS
+        # run hdfs_folder_root is None, and Java eagerly builds a harmless
+        # "null/<subdir>/<data>" path here that is only ever consumed by the HDFS
+        # migration way — so this getter must not raise (Python's None + str does).
+        def _j(v):
+            return "null" if v is None else v
+        p = _j(self.hdfs_folder_root) + SEP + _j(self.folder_subdir) + SEP + _j(self.input_folder_data)
         normalized = file_utility.get_hdfs_path_normalized(p)
         log_utility.print_run_info_f(
             "getInputFolderDataHdfs(), inputFolderDataHdfs [%s], return inputFolderDataHdfsNormalized [%s] \n",
