@@ -178,18 +178,31 @@ def build_config():
             "source-db": _env("V2S_SRC_DB", required=True),
         }
     }
+    # Shared target connection fields; the three warehouses below differ ONLY in
+    # their schema-map knobs (all point at the same live db).
+    _dst_conn_fields = {
+        "dest-host": _env("V2S_DST_HOST", required=True),
+        "dest-port": _env("V2S_DST_PORT", "5432"),
+        "dest-db": _env("V2S_DST_DB", required=True),
+        "dest-user": _env("V2S_DST_USER", "gpadmin"),
+        "dest-pwd": "",                                      # injected in-process
+        "dest-options": "",
+        "folder-subdir": "",
+    }
     cfg["target-warehouse-map"] = {
-        "self_test_target": {
-            "dest-host": _env("V2S_DST_HOST", required=True),
-            "dest-port": _env("V2S_DST_PORT", "5432"),
-            "dest-db": _env("V2S_DST_DB", required=True),
-            "dest-user": _env("V2S_DST_USER", "gpadmin"),
-            "dest-pwd": "",                                      # injected in-process
-            "dest-options": "",
-            "schema-name": "",                                  # pass-through
-            "do-schema-map-in-script": "false",                 # pass-through
-            "folder-subdir": "",
-        }
+        # pass-through (M11c-1): target schema = source schema.
+        "self_test_target": dict(_dst_conn_fields,
+                                 **{"schema-name": "", "do-schema-map-in-script": "false"}),
+        # M11c-1b mechanism A — single schema-name collapse: every source schema
+        # (csapdws, …) is rewritten to csapXXX on the target (model/data/compare).
+        "self_test_target_schema_name": dict(_dst_conn_fields,
+                                             **{"schema-name": "csapXXX",
+                                                "do-schema-map-in-script": "false"}),
+        # M11c-1b mechanism A — per-schema JSON remap: schema-name empty, so the
+        # job falls back to the root v2h.json "schema-map" list (xx1.->yy1.,
+        # xx2.->yy2.). Mirrors the Java warehouse of the same name.
+        "self_test_target_no_schema_map_to_account": dict(
+            _dst_conn_fields, **{"schema-name": "", "do-schema-map-in-script": "false"}),
     }
 
     out = os.path.join(cfg_dir, "v2h-current.json")
@@ -493,6 +506,70 @@ def scenario_diff_target_table_name(config):
     return assert_target_count(tgt_full, 100)
 
 
+# --------------------------------------------------------------------------- #
+# M11c-1b — schema-MAP (mechanism A: model/data/compare target-schema remap)   #
+# --------------------------------------------------------------------------- #
+def _schema_map_mdc(config, source_table, value, target_warehouse, mapped_full, expected):
+    """model -> data -> compare for ``source_table`` under a schema-remapping
+    target warehouse, asserting the table lands in the REMAPPED schema
+    (``mapped_full``, NOT the source schema): count 0 after model, ``expected``
+    after data, and a passing compare (source vs the remapped target)."""
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", source_table,
+                   "--source-warehouse", "self_test_source",
+                   "--target-warehouse", target_warehouse])
+    if rc != 0:
+        return rc
+    if assert_target_count(mapped_full, 0) != 0:
+        return 1
+    rc = run_tool(["--config", config, "--job-type", "data", "--include-table", source_table,
+                   "--stat-column", "statis_date", "--stat-column-value", value,
+                   "--source-warehouse", "self_test_source",
+                   "--target-warehouse", target_warehouse])
+    if rc != 0:
+        return rc
+    if assert_target_count(mapped_full, expected) != 0:
+        return 1
+    return run_tool(["--config", config, "--job-type", "compare", "--include-table", source_table,
+                     "--stat-column", "statis_date", "--stat-column-value", value,
+                     "--source-warehouse", "self_test_source",
+                     "--target-warehouse", target_warehouse])
+
+
+def scenario_schema_name_map(config):
+    """Port of the ``--target-warehouse self_test_target`` (schema-name=csapXXX)
+    section of test_pipeline_model_data_compare.sh: every source schema collapses
+    to csapXXX. Migrate the real-data anchor csapdws.tb_dws_ct_vona_commu_day
+    (100 rows @ 20230920) -> csapXXX.tb_dws_ct_vona_commu_day."""
+    return _schema_map_mdc(config, _ANCHOR, "20230920",
+                           "self_test_target_schema_name",
+                           "csapXXX.tb_dws_ct_vona_commu_day", 100)
+
+
+def scenario_schema_map_json(config):
+    """Port of the ``--target-warehouse self_test_target_no_schema_map_to_account``
+    section: schema-name empty -> root v2h.json schema-map JSON xx1.->yy1.
+    Migrate xx1.tb_dws_ct_vona_commu_day (100 rows @ 20230920) -> yy1.*."""
+    return _schema_map_mdc(config, "xx1.tb_dws_ct_vona_commu_day", "20230920",
+                           "self_test_target_no_schema_map_to_account",
+                           "yy1.tb_dws_ct_vona_commu_day", 100)
+
+
+_C1B = ["schema_name_map", "schema_map_json"]
+
+
+def scenario_c1b(config):
+    """Run the whole M11c-1b group; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _C1B:
+        print("\n---- c1b sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -520,6 +597,9 @@ SCENARIOS = {
     "pk_uk": scenario_pk_uk,
     "diff_target_table_name": scenario_diff_target_table_name,
     "c1": scenario_c1,
+    "schema_name_map": scenario_schema_name_map,
+    "schema_map_json": scenario_schema_map_json,
+    "c1b": scenario_c1b,
 }
 
 
