@@ -75,9 +75,9 @@ echo ""
 echo "# alter table add column"
 echo ""
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -a -c "alter table ${target_table_name} add column c_xx_1 int, add column c_xx_2 timestamp, add column c_xx_3 varchar"
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -a -c "alter table ${target_table_name} add column c_xx_1 int, add column c_xx_2 timestamp, add column c_xx_3 varchar"
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -a -c "\d ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-model-online/${this_script}-${table_name}.result.expect  "; echo "";
 

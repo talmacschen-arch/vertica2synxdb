@@ -250,7 +250,7 @@
     "self_test_target": {
       "dest-host": "192.168.192.233",
       "dest-port": "5432",
-      "dest-db": "db1test_hashdata",
+      "dest-db": "db1test_synxdb",
       "dest-user": "gpadmin",
       "dest-pwd": "REDACTED",
       "dest-options": "",
@@ -263,7 +263,7 @@
     "self_test_target_no_schema_map_to_account": {
       "dest-host": "192.168.192.233",
       "dest-port": "5432",
-      "dest-db": "db1test_hashdata",
+      "dest-db": "db1test_synxdb",
       "dest-user": "gpadmin",
       "dest-pwd": "REDACTED",
       "dest-options": "",

@@ -35,7 +35,7 @@ echo ""
 echo "# check different name table shows up, and contains 0 row. we check this in case in case target-table-name does not take effect, and it still goes same table name way"
 echo ""
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "select count(*) from ${target_table_fullname}" > test_run_result/${this_script}-${target_table_fullname}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "select count(*) from ${target_table_fullname}" > test_run_result/${this_script}-${target_table_fullname}.result
 
 echo ""; echo " diff -b test_run_result/${this_script}-${target_table_fullname}.result test_scenario_scripts/output-data-online/${this_script}-${target_table_fullname}.result.0row.expect  "; echo "";
 diff -b test_run_result/${this_script}-${target_table_fullname}.result test_scenario_scripts/output-data-online/${this_script}-${target_table_fullname}.result.0row.expect
@@ -90,7 +90,7 @@ echo "# check different name table contains expected rows. we check this in case
 echo ""
 
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "select count(*) from ${target_table_fullname}" > test_run_result/${this_script}-${target_table_fullname}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "select count(*) from ${target_table_fullname}" > test_run_result/${this_script}-${target_table_fullname}.result
 
 echo ""; echo " diff -b test_run_result/${this_script}-${target_table_fullname}.result test_scenario_scripts/output-data-online/${this_script}-${target_table_fullname}.result.100row.expect  "; echo "";
 diff -b test_run_result/${this_script}-${target_table_fullname}.result test_scenario_scripts/output-data-online/${this_script}-${target_table_fullname}.result.100row.expect

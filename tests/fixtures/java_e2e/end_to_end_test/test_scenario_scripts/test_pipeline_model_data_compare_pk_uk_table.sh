@@ -64,7 +64,7 @@ target_table_name="csapXXX.t_pk"
 
 # should return zero row
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "delete from ${target_table_name}"
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "delete from ${target_table_name}"
 
 ${run_script} --config ${config_file} --job-type data --include-table ${table_name}  --source-warehouse self_test_source --target-warehouse self_test_target --stat-column c1 --stat-column-value 100
 
@@ -80,7 +80,7 @@ fi
 
 this_script=`basename $0`
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff -b test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-data-online/${this_script}-${table_name}.result.0row.expect  "; echo "";
 diff -b test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-data-online/${this_script}-${table_name}.result.0row.expect
@@ -96,7 +96,7 @@ fi
 
 # should return all row (9 row)
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "delete from ${target_table_name}"
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "delete from ${target_table_name}"
 
 ${run_script} --config ${config_file} --job-type data --include-table ${table_name}  --source-warehouse self_test_source --target-warehouse self_test_target --stat-column c1 --stat-column-value 100 --try-get-data-anyway true
 
@@ -112,7 +112,7 @@ fi
 
 this_script=`basename $0`
 
-psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_hashdata -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
+psql -h ${HOST} -p ${PORT} -U ${USER} -d db1test_synxdb -c "select count(*) from ${target_table_name}" > test_run_result/${this_script}-${table_name}.result
 
 echo ""; echo " diff -b test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-data-online/${this_script}-${table_name}.result.9row.expect  "; echo "";
 diff -b test_run_result/${this_script}-${table_name}.result test_scenario_scripts/output-data-online/${this_script}-${table_name}.result.9row.expect
@@ -132,7 +132,7 @@ echo "migration， model-data-compare, result [pass]"
 todo: fail if drop partition failed, check column is partition column or not, if not, don't call drop partition..
 current behavior: when table does not have partition, but input a column as where condition, drop partition would fail, and data migration continue,
 
-db1test_hashdata=# select drop_partition('csapXXX.t_pk', '2');
+db1test_synxdb=# select drop_partition('csapXXX.t_pk', '2');
 NOTICE:  partition "p_2" of relation "t_pk" does not exist, skipping
 CONTEXT:  SQL statement "alter table csapXXX.t_pk drop partition if exists p_2"
 PL/pgSQL function drop_partition(text,text) line 15 at EXECUTE statement
@@ -142,11 +142,11 @@ NOTICE:  FAIL, table [csapXXX.t_pk], partition [2], drop_partition_sql [alter ta
  f
 (1 row)
 
-db1test_hashdata=# alter table csapXXX.t_pk drop partition if exists p_2 ;
+db1test_synxdb=# alter table csapXXX.t_pk drop partition if exists p_2 ;
 NOTICE:  partition "p_2" of relation "t_pk" does not exist, skipping
 ALTER TABLE
-db1test_hashdata=# alter table csapXXX.t_pk add partition p_2 values ('2') ;
+db1test_synxdb=# alter table csapXXX.t_pk add partition p_2 values ('2') ;
 ERROR:  relation "t_pk" is not partitioned
-db1test_hashdata=#
+db1test_synxdb=#
 
 COMMENT

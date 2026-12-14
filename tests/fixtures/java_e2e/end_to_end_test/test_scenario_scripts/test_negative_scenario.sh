@@ -45,8 +45,8 @@ echo ""
 echo "################## 传错的列, (之前会把表的数据都删掉) ##################"
 
 echo ""
-echo "==> psql -a -d db1test_hashdata -c \"delete from csapXXX.t_datasplit where statis_date=20231123 \" "
-          psql -a -d db1test_hashdata -c "delete from csapXXX.t_datasplit where statis_date=20231123 "
+echo "==> psql -a -d db1test_synxdb -c \"delete from csapXXX.t_datasplit where statis_date=20231123 \" "
+          psql -a -d db1test_synxdb -c "delete from csapXXX.t_datasplit where statis_date=20231123 "
 
 ${run_script} --config ${config_file} --job-type data --include-table csapdws.t_datasplit  --source-warehouse self_test_source --target-warehouse self_test_target  --stat-column statis_date_xxx --stat-column-value 20231122
 
@@ -128,12 +128,12 @@ echo ""
 echo "drop table csapXXX.t_pk & csapXXX.t_datasplit"
 
 echo ""
-echo "==> psql -a -d db1test_hashdata -c \"drop table csapXXX.t_pk\" "
-          psql -a -d db1test_hashdata -c "drop table csapXXX.t_pk"
+echo "==> psql -a -d db1test_synxdb -c \"drop table csapXXX.t_pk\" "
+          psql -a -d db1test_synxdb -c "drop table csapXXX.t_pk"
 
 echo ""
-echo "==> psql -a -d db1test_hashdata -c \"drop table csapXXX.t_datasplit\" "
-          psql -a -d db1test_hashdata -c "drop table csapXXX.t_datasplit"
+echo "==> psql -a -d db1test_synxdb -c \"drop table csapXXX.t_datasplit\" "
+          psql -a -d db1test_synxdb -c "drop table csapXXX.t_datasplit"
 
 
 echo ""
@@ -167,8 +167,8 @@ echo "################## 检查，应该不会出现删除的表 ###############
 for check_table_name in csapXXX.t_pk csapXXX.t_datasplit
 do
     echo "";
-    echo "==> psql -a -d db1test_hashdata -c \"\d ${check_table_name}\" > test_run_result/${this_script}-${check_table_name}.model.result 2>&1"
-              psql -a -d db1test_hashdata -c "\d ${check_table_name}" > test_run_result/${this_script}-${check_table_name}.model.result 2>&1
+    echo "==> psql -a -d db1test_synxdb -c \"\d ${check_table_name}\" > test_run_result/${this_script}-${check_table_name}.model.result 2>&1"
+              psql -a -d db1test_synxdb -c "\d ${check_table_name}" > test_run_result/${this_script}-${check_table_name}.model.result 2>&1
 
     echo "";
     echo "==> diff -b test_run_result/${this_script}-${check_table_name}.model.result test_scenario_scripts/negative_test/${this_script}-${check_table_name}.model.result.expect  ";
@@ -251,12 +251,12 @@ echo ""
 echo "delete table csapXXX.t_pk & csapXXX.t_datasplit"
 
 echo ""
-echo "==> psql -a -d db1test_hashdata -c \"delete from csapXXX.t_pk\" "
-          psql -a -d db1test_hashdata -c "delete from csapXXX.t_pk"
+echo "==> psql -a -d db1test_synxdb -c \"delete from csapXXX.t_pk\" "
+          psql -a -d db1test_synxdb -c "delete from csapXXX.t_pk"
 
 echo ""
-echo "==> psql -a -d db1test_hashdata -c \"delete from csapXXX.t_datasplit\" "
-          psql -a -d db1test_hashdata -c "delete from csapXXX.t_datasplit"
+echo "==> psql -a -d db1test_synxdb -c \"delete from csapXXX.t_datasplit\" "
+          psql -a -d db1test_synxdb -c "delete from csapXXX.t_datasplit"
 
 echo ""
 echo "################## 不存在的周期 ##################"
@@ -284,8 +284,8 @@ echo "################## 检查，之前清掉的表应该还是空的 #########
 for check_table_name in csapXXX.t_pk csapXXX.t_datasplit
 do
     echo "";
-    echo "==> psql -a -d db1test_hashdata -c \"select count(*) from ${check_table_name}\" > test_run_result/${this_script}-${check_table_name}.data.result 2>&1 "
-              psql -a -d db1test_hashdata -c "select count(*) from ${check_table_name}" > test_run_result/${this_script}-${check_table_name}.data.result 2>&1
+    echo "==> psql -a -d db1test_synxdb -c \"select count(*) from ${check_table_name}\" > test_run_result/${this_script}-${check_table_name}.data.result 2>&1 "
+              psql -a -d db1test_synxdb -c "select count(*) from ${check_table_name}" > test_run_result/${this_script}-${check_table_name}.data.result 2>&1
 
     echo "";
     echo "==> diff -b test_run_result/${this_script}-${check_table_name}.data.result test_scenario_scripts/negative_test/${this_script}-${check_table_name}.data.result.expect  ";
