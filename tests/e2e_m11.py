@@ -61,6 +61,10 @@ from vertica2synxdb.utility import log_utility          # noqa: E402
 _JAVA_E2E = os.path.join(_HERE, "fixtures", "java_e2e", "end_to_end_test")
 _JAVA_CONFIG = os.path.join(_HERE, "fixtures", "java_e2e", "config")
 _INIT = os.path.join(_JAVA_E2E, "testenv_init_script")
+# The Java scenario scripts also hold small expression/where fixture files
+# (data_split_col.txt, data_extra_where_cond_*.txt, …) that some data jobs read
+# by absolute path; reference them in place.
+_SCRIPTS = os.path.join(_JAVA_E2E, "test_scenario_scripts")
 
 # A session-local scratch workspace (config + run folders). Overridable so the
 # caller can point it at the sandbox scratchpad.
@@ -570,6 +574,110 @@ def scenario_c1b(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# M11c-2 — data-path flag variants (batch size / separator / extra-where /     #
+# data split): model once, then N data+compare runs with varying data flags.   #
+# --------------------------------------------------------------------------- #
+_T_SPLIT = "csapdws.t_datasplit"
+
+
+def _model_once_then_runs(config, table, runs, model_extra=()):
+    """model (drop-before-create true) once for ``table``, then for each
+    ``(value, data_extra, compare_extra)`` run a data + compare pair, checking
+    rc==0 at every step. Re-running data is idempotent because delete-before-load
+    defaults true — the stat-column-value rows are cleared before each reload."""
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", table, "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target", *model_extra])
+    if rc != 0:
+        return rc
+    for value, data_extra, compare_extra in runs:
+        rc = run_tool(["--config", config, "--job-type", "data", "--include-table", table,
+                       "--stat-column", "statis_date", "--stat-column-value", value,
+                       "--source-warehouse", "self_test_source",
+                       "--target-warehouse", "self_test_target", *data_extra])
+        if rc != 0:
+            return rc
+        rc = run_tool(["--config", config, "--job-type", "compare", "--include-table", table,
+                       "--stat-column", "statis_date", "--stat-column-value", value,
+                       "--source-warehouse", "self_test_source",
+                       "--target-warehouse", "self_test_target", *compare_extra])
+        if rc != 0:
+            return rc
+    return 0
+
+
+def scenario_data_batch_size(config):
+    """Port of test_data_diff_batch_size.sh: anchor @20230920 loaded with varying
+    --read-rowcount / --load-batchcount; every data+compare must pass."""
+    runs = [("20230920", [], [])]
+    for r, b in [("10", "1000"), ("10", "3"), ("30", "1000"), ("30", "2")]:
+        bf = ["--read-rowcount", r, "--load-batchcount", b]
+        runs.append(("20230920", bf, bf))
+    return _model_once_then_runs(config, _ANCHOR, runs)
+
+
+def scenario_data_separator(config):
+    """Port of test_data_diff_separator.sh: default separator, then
+    --column-value-separator '='. (The multi-char use_mc block is dead code in
+    the Java asset — inside a COMMENT heredoc — so it is not ported.)"""
+    runs = [("20230920", [], []),
+            ("20230920", ["--column-value-separator", "="], [])]
+    return _model_once_then_runs(config, _ANCHOR, runs)
+
+
+def scenario_data_extra_where(config):
+    """Port of test_data_extra_where_cond.sh on csapdws.t_datasplit: load+compare
+    with a --data-where-extra-expression-file applied to BOTH data and compare
+    (so the two sides filter identically). file1=`c4= 100` @20231122,
+    file2=`c3 = 'abc'` @20231123."""
+    f1 = os.path.join(_SCRIPTS, "data_extra_where_cond_1.txt")
+    f2 = os.path.join(_SCRIPTS, "data_extra_where_cond_2.txt")
+    runs = [("20231122", ["--data-where-extra-expression-file", f1],
+                         ["--data-where-extra-expression-file", f1]),
+            ("20231123", ["--data-where-extra-expression-file", f2],
+                         ["--data-where-extra-expression-file", f2])]
+    return _model_once_then_runs(config, _T_SPLIT, runs)
+
+
+def scenario_data_split(config):
+    """Port of test_data_split.sh on csapdws.t_datasplit: exercise the data-split
+    paths — --data-split-column-expression-file and --data-split-column
+    single/multi — plus plain (unsplit) runs, over single and range
+    (20231122-20231123) periods. (test_data_split_new.sh is byte-identical;
+    test_data_split_2.sh only adds select-vsql, already covered in c-1.)"""
+    exp = os.path.join(_SCRIPTS, "data_split_col_exp.txt")
+    col = os.path.join(_SCRIPTS, "data_split_col.txt")
+    runs = [
+        ("20231122", ["--data-split-column-expression-file", exp], []),
+        ("20231122", ["--data-split-column-expression-file", col], []),
+        ("20231122-20231123", ["--data-split-column", "c3,c4"], []),
+        ("20231122", ["--data-split-column", "c3,c4"], []),
+        ("20231122-20231123", ["--data-split-column", "c4"], []),
+        ("20231122", ["--data-split-column", "c4"], []),
+        ("20231122", ["--data-split-column", "c3,c4"], []),
+        ("20231122", ["--data-split-column", "c3"], []),
+        ("20231122", [], []),
+        ("20231122-20231123", [], []),
+    ]
+    return _model_once_then_runs(config, _T_SPLIT, runs)
+
+
+_C2 = ["data_batch_size", "data_separator", "data_extra_where", "data_split"]
+
+
+def scenario_c2(config):
+    """Run the whole M11c-2 group; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _C2:
+        print("\n---- c2 sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -600,6 +708,11 @@ SCENARIOS = {
     "schema_name_map": scenario_schema_name_map,
     "schema_map_json": scenario_schema_map_json,
     "c1b": scenario_c1b,
+    "data_batch_size": scenario_data_batch_size,
+    "data_separator": scenario_data_separator,
+    "data_extra_where": scenario_data_extra_where,
+    "data_split": scenario_data_split,
+    "c2": scenario_c2,
 }
 
 
