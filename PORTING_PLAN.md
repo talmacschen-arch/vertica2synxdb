@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). Remaining: M11c-2/3, M11d (HDFS), M11e (python, incl. the per-table CSV schema-map = mechanism B).**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). Remaining: M11c-2b (model-only + hd-has-more-cols), M11c-3 (boundary/dirty/partition), M11d (HDFS), M11e (python, incl. the per-table CSV schema-map = mechanism B).**
 
 ---
 
@@ -45,7 +45,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11a | e2e harness + empty_table pipeline (live-green) | ✅ | 2026-12-11 | PR #20 |
 | &nbsp;&nbsp;↳ M11b | source-init (build+seed source tables) + first real-data pipeline (live-green) | ✅ | 2026-12-14 | PR #21 |
 | &nbsp;&nbsp;↳ M11c-1 | pass-through model→data→compare scenarios (dist/partition/orientation/vsql/multi-period/multi-table/dup-dist/pk-uk/diff-target-name), live-green | ✅ | 2026-12-14 | PR #22 |
-| &nbsp;&nbsp;↳ M11c-1b | schema-MAP remap (schema-name collapse csapdws→csapXXX; schema-map JSON xx1→yy1) model→data→compare, live-green | ✅ | 2026-12-14 | this PR |
+| &nbsp;&nbsp;↳ M11c-1b | schema-MAP remap (schema-name collapse csapdws→csapXXX; schema-map JSON xx1→yy1) model→data→compare, live-green | ✅ | 2026-12-14 | PR #23 |
+| &nbsp;&nbsp;↳ M11c-2 | data-path flag variants (batch-size, separator, extra-where, data-split), live-green | ✅ | 2026-12-14 | this PR |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -667,6 +668,37 @@ redacted, a security not a sensitivity matter).
 - **No product change** — the remap wiring was already correct; c-1b is pure
   test-coverage of it. Full suite **306 passed / 12 skipped**; `c1` re-run still green
   (the new warehouses don't affect the pass-through path).
+
+#### M11c-2 — data-path flag variants ✅ (2026-12-14)
+- **Scope: the data-migration flag slice of M11c-2** (the model-only + target-DDL
+  scenarios — `test-model-STATIS_DATE`, `test-model-statis_month`, hd-has-more-cols —
+  follow as **M11c-2b**; they need behavioral/catalog assertions, not the Enterprise
+  `\d`-text expects, and one has an arch-sensitive rename count to baseline live).
+- **4 sub-scenarios, all LIVE-GREEN** (`e2e_m11.py c2`), each `model` once then N
+  `data`+`compare` runs (re-running `data` is idempotent — `delete-before-load`
+  defaults true, so the stat-value rows are cleared before each reload):
+  - `data_batch_size` — anchor @20230920 with `--read-rowcount`/`--load-batchcount`
+    = default, 10/1000, 10/3, 30/1000, 30/2;
+  - `data_separator` — default separator then `--column-value-separator '='` (the
+    multi-char `use_mc` block is dead code in the Java asset — inside a `COMMENT`
+    heredoc — so not ported);
+  - `data_extra_where` — `csapdws.t_datasplit` with `--data-where-extra-expression-file`
+    on **both** data and compare (so both sides filter identically): `c4= 100`
+    @20231122 (matches 3/5 rows), `c3 = 'abc'` @20231123 (2 rows) — real filters, not
+    vacuous 0=0;
+  - `data_split` — `t_datasplit` across `--data-split-column-expression-file`
+    (`minute(to_timestamp(c2,…))`, and a two-line `c3`/`c4` file), `--data-split-column`
+    single/multi (`c3,c4`,`c4`,`c3`), and plain runs, over single and range
+    (`20231122-20231123`) periods. Split runs read 1/2/3/5-row sub-batches per split
+    value, confirming the split actually partitions the read.
+  Totals across the group: **19 data PASS, 38 compare PASS, 0 fail**.
+- **No product change** — pure test coverage; the CLI flags (`read-rowcount`,
+  `load-batchcount`, `column-value-separator`, `data-where-extra-expression-file`,
+  `data-split-column[-expression-file]`) were all already wired. Needs the scenario's
+  own `.txt` fixtures, referenced in place under `test_scenario_scripts/`
+  (`_SCRIPTS`). `test_data_split_new.sh` is byte-identical to `test_data_split.sh`
+  (ported once); `test_data_migration_way_big_dataset.sh` (perf_test1 COPY + HDFS) and
+  the HDFS tail of `hd_has_more_cols` move to c-3 / M11d. Full suite **306 passed**.
 
 ---
 
