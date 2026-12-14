@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a done (e2e harness + the `empty_table` model→data→compare pipeline is live-green against real Vertica 25.3 + Cloudberry/Lightning 2.5.5; one real compare port bug fixed). Default suite 306 passed, 12 skipped; the 12-scenario real-corpus regression (`V2H_CORPUS=1`) ran 12/12 byte-exact. Live infra is in place — M11 is not env-blocked; see risk register §5. Remaining: M11b–M11e (see M11 detail).**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. Remaining: M11c–M11e (see M11 detail).**
 
 ---
 
@@ -42,7 +42,8 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | M10 | entrypoint + JobType dispatch (+ committed corpus fixtures/tests) | ✅ merged | 2026-12-11 | PR #17 (merged) |
 | M10.1 | import **all** Java e2e test assets (verbatim, pwd-redacted) + offline-model corpus test | ✅ merged | 2026-12-11 | PR #18 (`e9f4703`); default 301 passed |
 | M11 | e2e validation vs original corpus (live DB) | 🔵 | — | — |
-| &nbsp;&nbsp;↳ M11a | e2e harness + empty_table pipeline (live-green) | ✅ | 2026-12-11 | this PR |
+| &nbsp;&nbsp;↳ M11a | e2e harness + empty_table pipeline (live-green) | ✅ | 2026-12-11 | PR #20 |
+| &nbsp;&nbsp;↳ M11b | source-init (build+seed source tables) + first real-data pipeline (live-green) | ✅ | 2026-12-14 | this PR |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -531,13 +532,65 @@ redacted, a security not a sensitivity matter).
   join to the identical `"0,…,null,…"` and the compare PASSES. Fixed to emit
   `"null"` for a NULL (verified against Java `DataComparisonJob.java:341-345`).
   Regression covered by 5 new unit tests. **Full suite: 306 passed, 12 skipped.**
-- **Deferred to later M11 sub-tasks:** M11b (port `testenv_init_script` to build
-  all `csapdws`/`csaprp` source tables + seed data on Vertica — the empty_table
-  source table is already built), M11c (the ~20 non-HDFS model/data/compare
-  scenarios + `.expect` alignment), M11d (HDFS/datalake_fdw scenarios), M11e
-  (negative + python-online + wrap-up). Known risk still open: `db_init.sql`'s
-  GP-legacy `pg_partitions` + `alter table … add partition` helpers on the
-  PG14-native-partitioning Cloudberry target (not needed by empty_table).
+- **Deferred to later M11 sub-tasks:** M11b (done — see below), M11c (the ~20
+  non-HDFS model/data/compare scenarios + `.expect` alignment), M11d (HDFS/
+  datalake_fdw scenarios), M11e (negative + python-online + wrap-up).
+
+#### M11b — source-init + first real-data pipeline ✅ (2026-12-14)
+- **`tests/e2e_init_source.py`** — the missing source-build step. The Java harness
+  never *built* its source tables (`test-init-drop-create-db.sh` only drops/creates
+  the **target** db + loads the target UDF pack); the `testenv_init_script/*.sql`
+  source DDL+seed was applied to Vertica by hand. This runner applies the source
+  clean-set to live Vertica: env-driven (`V2S_SRC_*`), idempotent (drop+create),
+  with a semicolon splitter that respects single-quoted strings. Ensures the
+  `csapdws`/`csaprp`/`xx1`/`yy1` schemas (the two csaprp `.create_table.sql` files
+  don't self-create `csaprp`) and pre-drops the `select-into` derived table
+  `tb_dws_ct_vona_commu_day_2` (not self-dropping) so re-runs stay clean. Post-load
+  verify: anchor seeded (500 rows), `t_pk`/`t_uk` 9 each, etc. **Fixtures untouched**
+  (verbatim Java mirror) — all adaptation lives in the runner.
+  - **Deferred clean-up set** (needs a `COPY`/dirty-byte loader, built when the
+    scenario using it is ported): `perf_test1` + `boundrary_data[_2]` (Vertica
+    `COPY` blocks), `tb_dirty_data` (0x01) and `tb_dirty_data_2.has0x00` (raw
+    0x00/0x01). `db_init*.sql` is **target-side** and hand-maintained — never ported.
+- **Target precondition is the user's UDF pack, verified live, not assumed.** The
+  "direction 1" decision: the target db `db1test_hashdata` is non-destructive — we
+  never drop/recreate it. Probed `db1test_hashdata`@192.168.195.236 (Cloudberry
+  2.5.5): `add_partition`/`drop_partition`/`purge_table`/`nvl`(×14)/`nvl2`/
+  `regexp_like` present, `pg_partitions` **view** present, `search_path` includes
+  `public` so the migrated unqualified `add_partition(...)` resolves. This closes
+  the M11a "known risk" (GP-legacy partition helpers): the user re-implemented the
+  whole 4X-compat UDF pack on the target (Feishu doc), so it is a satisfied
+  precondition, not a porting task.
+- **`test_commu_day` scenario (model → data → compare) is LIVE-GREEN** on a
+  REAL-DATA partitioned table (`csapdws.tb_dws_ct_vona_commu_day`, 5 partitions ×
+  100 rows; migrates the `statis_date=20230920` partition). gpfdist load: read 100
+  / write 100; compare: count + last-3-string/number `sum(length)` all match. This
+  exercises a non-trivial compare on real rows, which empty_table could not.
+- **2 real port bugs fixed in product code** (both the Java-`null`-stringifies
+  class; neither reachable with an empty table, so both first surfaced on real data):
+  1. `context.py get_input_folder_data_hdfs()` — on a **non-HDFS** run
+     `hdfs_folder_root` is `None`; Java builds a harmless `"null/…"` path there
+     (only used by the HDFS way), Python's `None + str` crashed the whole data job.
+     Fixed to mirror Java: a `None` operand stringifies to `"null"`.
+  2. `__main__.py` — the entrypoint never created the model/data/python/testdata/
+     **gpfdist** IO folders that Java `LogUtility.init` creates (the long-standing
+     M10.1 gap; the Python `log_utility.init` deliberately dropped them as "the
+     orchestration layer's concern" but nothing re-added them). gpfdist refuses to
+     start when its `-l` log dir is missing → the data job failed with "FAIL, start
+     gpfdist". Ported the folder-creation faithfully into a new
+     `__main__.init_io_folders(ctx)` (same list as Java, same two entries commented
+     out), called right after `log_utility.init`. **This closes the M10.1 gap.**
+- **Harness** (`tests/e2e_m11.py`): prepend the gpfdist bin dir to `PATH`
+  (`/usr/local/synxdb4/bin`, overridable via `V2S_GPFDIST_BIN_DIR`) exactly like
+  `live_smoke_m7b.py` — gpfdist is invoked by bare name and isn't on PATH; and call
+  `entry.init_io_folders(ctx)` instead of the old ad-hoc `makedirs` workaround. The
+  tool runs ON the SynxDB coordinator (192.168.195.236), so the target segments can
+  fetch over HTTP from this host's gpfdist.
+- **Full suite: 306 passed, 12 skipped** (no regression from the context/entrypoint
+  changes); live: `empty_table` + `commu_day` both PASS.
+- **Known risk still open (unchanged):** `db_init.sql`'s GP-legacy helpers were the
+  M11a risk — now resolved on the target by the user's UDF pack (above). Remaining
+  M11c/M11d work still needs the COPY/dirty-byte source loader.
 
 ---
 

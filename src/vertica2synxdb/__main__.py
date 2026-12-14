@@ -35,6 +35,7 @@ from . import sysdb
 from . import connection
 from .utility import log_utility
 from .utility import message_utility
+from .utility import file_utility
 from .utility import string_utility
 
 PROGRAM_VERSION = "1.0.0"
@@ -188,6 +189,27 @@ def run(ctx):
     return final_result
 
 
+def init_io_folders(ctx):
+    """Create the model/data/python/testdata/gpfdist IO folders from the context.
+
+    Port of the folder-creation block in Java ``LogUtility.init`` (which the
+    Python ``log_utility.init`` deliberately dropped — those folders are the
+    orchestration layer's concern, see its module docstring). Must run after
+    logging is initialised and before any job, so e.g. the data job can start
+    gpfdist with ``-l <gpfdist-log-dir>/...`` (gpfdist refuses to create its log
+    file if the directory is missing). The commented-out entries below
+    (input-python, input-testdata) are commented in the Java original too — kept
+    faithful."""
+    file_utility.create_dir(ctx.get_input_folder_model())
+    file_utility.create_dir(ctx.get_output_folder_model())
+    file_utility.create_dir(ctx.get_input_folder_data())
+    # file_utility.create_dir(ctx.get_input_folder_python())   # commented in Java
+    file_utility.create_dir(ctx.get_output_folder_python())
+    # file_utility.create_dir(ctx.get_input_folder_test_data())  # commented in Java
+    file_utility.create_dir(ctx.get_output_folder_test_data())
+    file_utility.create_dir(ctx.get_gpfdist_log_dir())
+
+
 def _make_job_id():
     """yyyy-MM-dd-HH-mm-ss-SSS, matching the Java SimpleDateFormat."""
     now = datetime.now()
@@ -216,6 +238,9 @@ def main(argv=None):
             log_utility.init(ctx.get_log_folder(), ctx.get_job_logs_dir(),
                              ctx.job_id, ctx.print_log_to_console)
             log_opened = True
+            # Java LogUtility.init also created the model/data/python/testdata/
+            # gpfdist IO folders; port that here (orchestration layer).
+            init_io_folders(ctx)
 
         log_utility.print_run_info_f("JOB, START. \n")
         log_utility.print_run_info_f(
