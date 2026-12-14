@@ -1,4 +1,4 @@
-"""Command-line entrypoint — port of Java ``Vertica2Hashdata`` (main + doIt +
+"""Command-line entrypoint — port of the Java entrypoint class (main + doIt +
 checkVersion).
 
 M10 wires the top-level driver and the ``JobType`` dispatch chain over the jobs
@@ -10,7 +10,7 @@ ported in M5–M9:
 * ``DATA_COMPARISON_JOB``            -> ``DataComparisonJob``         (M8)
 * ``APPLICATION_PYTHON_MIGRATION_JOB`` -> ``ApplicationPythonMigrationJob`` (M9),
   preceded by ``ctx.verify_and_save_schema_name_map()`` (Java
-  ``Vertica2Hashdata.java:283``) — the schema-table map load that, before M10,
+  the Java entrypoint class, ~line 283) — the schema-table map load that, before M10,
   no production path invoked.
 
 The remaining three jobs (``TESTDATA_JOB`` / ``QUERY_JOB`` / ``TRANSFER_JOB``)
@@ -100,7 +100,7 @@ def check_version(ctx):
             log_utility.print_run_info_f(
                 "dstVersion: [%s], at [%s:%d/%s]\n", dest_version,
                 ctx.get_dest_host(), int(ctx.get_dest_port()), ctx.get_dest_db_name())
-            # 4x: PostgreSQL 14.4 (Cloudberry Database ...) (HashData Enterprise ...)
+            # 4x: PostgreSQL 14.4 (Cloudberry Database ...) (... Enterprise ...)
             if "Cloudberry" in dest_version and "Enterprise" in dest_version:
                 ctx.v4x = True
 
@@ -111,7 +111,7 @@ def check_version(ctx):
 
 
 def run(ctx):
-    """Port of Java ``Vertica2Hashdata.doIt`` — the JobType dispatch chain.
+    """Port of the Java entrypoint's ``doIt`` — the JobType dispatch chain.
 
     A task may carry several job types (``--job-type model,data`` etc.); each
     present branch runs in turn, so this is a sequence of independent ``if``
@@ -163,7 +163,7 @@ def run(ctx):
         )
         sysdb.add_job(ctx, "user1", "python", ctx.source_warehouse,
                       ctx.target_warehouse, ctx.get_include_python())
-        # Java Vertica2Hashdata.java:283 — load the per-warehouse schema-table
+        # Java entrypoint, ~line 283 — load the per-warehouse schema-table
         # name map before the python job rewrites embedded SQL.
         ctx.verify_and_save_schema_name_map()
         final_result = ApplicationPythonMigrationJob().do_it(ctx)
@@ -217,7 +217,7 @@ def _make_job_id():
 
 
 def main(argv=None):
-    """Port of Java ``Vertica2Hashdata.main``. Returns the process exit code
+    """Port of the Java entrypoint's ``main``. Returns the process exit code
     (0 success / 1 failure) so it works both as the console-script entry and
     under ``python -m``."""
     if argv is None:
@@ -244,7 +244,7 @@ def main(argv=None):
 
         log_utility.print_run_info_f("JOB, START. \n")
         log_utility.print_run_info_f(
-            "Welcome to Vertica2Hashdata, version [%s] \n", PROGRAM_VERSION)
+            "Welcome to Vertica2SynxDB, version [%s] \n", PROGRAM_VERSION)
 
         # echo the command line, masking any `pwd <value>` argument
         cmdline = re.sub(r"pwd[ ]+[^\s]+\s", "pwd *** ", " ".join(argv).strip() + " ").rstrip()

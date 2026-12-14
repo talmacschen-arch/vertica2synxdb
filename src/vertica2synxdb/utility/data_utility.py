@@ -1,4 +1,4 @@
-"""Data comparison helpers, ported from com.hashdata.vt2hd.utility.DataUtility.
+"""Data comparison helpers, ported from utility.DataUtility.
 
 ``compare_value`` compares two comma-separated value rows (source vs target)
 with a configurable decimal ``scale`` tolerance: integer parts must match

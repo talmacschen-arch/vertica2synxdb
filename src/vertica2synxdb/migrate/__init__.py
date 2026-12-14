@@ -1,1 +1,1 @@
-"""Migration jobs (Vertica -> SynxDB), ported from com.hashdata.vt2hd.migrate."""
+"""Migration jobs (Vertica -> SynxDB), ported from the Java `migrate` package."""

@@ -1,4 +1,4 @@
-"""Date helpers, ported from com.hashdata.vt2hd.utility.DateUtility.
+"""Date helpers, ported from utility.DateUtility.
 
 Expands a stat-column value spec (as given on the command line) into the
 concrete list of day / month / year partition values it denotes.

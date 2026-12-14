@@ -1,4 +1,4 @@
-"""Validation helpers, ported from com.hashdata.vt2hd.utility.CheckUtility."""
+"""Validation helpers, ported from utility.CheckUtility."""
 
 __all__ = ["check_null_empty", "check_numeric", "is_numeric"]
 

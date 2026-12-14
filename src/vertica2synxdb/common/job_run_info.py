@@ -1,4 +1,4 @@
-"""Job run record, ported from com.hashdata.vt2hd.common.JobRunInfo."""
+"""Job run record, ported from common.JobRunInfo."""
 
 from dataclasses import dataclass
 from typing import Optional

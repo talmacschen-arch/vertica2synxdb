@@ -1,1 +1,1 @@
-"""Schema migration (DDL) job, ported from com.hashdata.vt2hd.migrate.schema."""
+"""Schema migration (DDL) job, ported from the Java `migrate.schema` package."""

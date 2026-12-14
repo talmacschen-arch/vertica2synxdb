@@ -1,5 +1,5 @@
 """Full python-script corpus regression — byte-exact vs the committed ``.expect``
-fixtures produced by the original Java ``vertica2hashdata`` tool.
+fixtures produced by the original Java migration tool.
 
 This is the acceptance oracle for the python migration (M9): the real customer
 scripts under ``fixtures/python_corpus/scripts/python_script`` are converted with

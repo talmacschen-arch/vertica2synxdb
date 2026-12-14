@@ -1,1 +1,1 @@
-"""Leaf utility helpers, ported from com.hashdata.vt2hd.utility."""
+"""Leaf utility helpers, ported from the Java `utility` package."""

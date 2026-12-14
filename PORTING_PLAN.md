@@ -1,17 +1,17 @@
-# Porting plan & progress — vertica2hashdata (Java) → vertica2synxdb (Python)
+# Porting plan & progress — Java migration tool → vertica2synxdb (Python)
 
 > **This is a living document.** It is the single source of truth for the port's
 > milestone breakdown and progress. **Whenever a milestone's status changes, this
 > file is updated in the same commit** (status table + the milestone's detail +
 > the Progress log at the bottom).
 
-Reference implementation: the Java tool `vertica2hashdata/command_line_tool`
+Reference implementation: the predecessor Java tool `command_line_tool`
 (~14.3k LOC, 56 files, Java 8). The web service (Spring Boot + bundled React
 frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry/Lightning 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was Lightning 2.5.5; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. Remaining: M11c-3 (boundary/dirty/partition — needs the COPY/dirty-byte source loader), M11d (HDFS), M11e (python, incl. the per-table CSV schema-map = mechanism B).**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_hashdata (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_hashdata — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. Remaining: M11c-3 (boundary/dirty/partition — needs the COPY/dirty-byte source loader first), M11d (HDFS way — infra already live-proven), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
 
 ---
 
@@ -48,6 +48,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11c-1b | schema-MAP remap (schema-name collapse csapdws→csapXXX; schema-map JSON xx1→yy1) model→data→compare, live-green | ✅ | 2026-12-14 | PR #23 |
 | &nbsp;&nbsp;↳ M11c-2 | data-path flag variants (batch-size, separator, extra-where, data-split), live-green | ✅ | 2026-12-14 | PR #24 |
 | &nbsp;&nbsp;↳ M11c-2b | model-only (drop-before-create semantics + rename, --orientation column) + target-wider-than-source, live-green (catalog-verified) | ✅ | 2026-12-14 | this PR |
+| &nbsp;&nbsp;↳ M11c-3 | boundary / dirty (0x01, 0x00) / partition (demo_3 add·drop·truncate + `--behavior-option-*`) — **needs a COPY/dirty-byte source loader first** | 🔵 planned | — | — |
+| &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | 🔵 planned | — | — |
+| &nbsp;&nbsp;↳ M11e | python job ×4 + 2 python demos + negative + offline-mode + schema-MAP mechanism B (per-table CSV) | 🔵 planned | — | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -269,9 +272,9 @@ real Vertica/SynxDB is required before marking it done.
       = OID 8/9/115 → string; int/float/numeric = 6/7/16 → number; the rest neither).
     - **Deliberate deviation from Java `isV4X()` for the partition catalog:** Java
       picked the partition query with `ctx.isV4X()` (version string contains
-      "Cloudberry" AND "Enterprise"). That heuristic was written for HashData
+      "Cloudberry" AND "Enterprise"). That heuristic was written for the
       *Enterprise* and is wrong for Apache Cloudberry 2.5.5 / SynxDB 4.5 (version is
-      "Cloudberry" + "Lightning", so isV4X=False) — which uses PG14-native
+      "Cloudberry" but not "Enterprise", so isV4X=False) — which uses PG14-native
       partitioning and has **removed** `pg_partition`; the legacy query errors there
       (confirmed live). So `is_partition_table`/`get_partition_column_name` now
       **probe** `_target_uses_legacy_partition_catalog` (is `pg_partition` present?)
@@ -312,7 +315,7 @@ real Vertica/SynxDB is required before marking it done.
     **the dst read was moved to `datalake_fdw` and live round-trip e2e verified 2026-12-11**
     (`feat/m7c-hdfs-datalake-fdw` — see risk register #5 for the full diagnosis + 4 fixes).
     **Mechanism note:** the two halves use different transports — src write-out is Vertica
-    `EXPORT TO PARQUET` over **webhdfs (HTTP)**, dst read-in is HashData via a
+    `EXPORT TO PARQUET` over **webhdfs (HTTP)**, dst read-in is SynxDB via a
     **`datalake_fdw` foreign table** over HDFS RPC (Cloudberry 2.5.5 / SynxDB 4.x has no
     gphdfs). Offline mode in `do_it` (single table; count local
     file lines; clean; load pre-exported files; multi-table rejected). context +8 getters
@@ -430,7 +433,7 @@ real Vertica/SynxDB is required before marking it done.
   this public repo; committed tests are `tests/test_python_job.py` (synthetic,
   CI-runnable) + the M9a converter units. Full suite **284 passed**.
 - **M10 wiring note:** the job needs `ctx.verify_and_save_schema_name_map()` to be
-  called once after config load (Java `Vertica2Hashdata.java:283`); it is not yet
+  called once after config load (the Java entrypoint, ~line 283); it is not yet
   wired into `cli.process` — do it at M10 (the central dispatcher), alongside
   `JobType.APPLICATION_PYTHON_MIGRATION_JOB → ApplicationPythonMigrationJob`.
 
@@ -438,7 +441,7 @@ real Vertica/SynxDB is required before marking it done.
 Scoped (user, 2026-12-11) to **entrypoint + dispatch only**; the three unported
 jobs (testdata/query/transfer) are deferred and wired as loud stubs, to be
 ported on demand.
-- **Java source:** `Vertica2Hashdata` (main + `doIt` + `checkVersion`).
+- **Java source:** the Java entrypoint class (main + `doIt` + `checkVersion`).
 - **Ported:** `src/vertica2synxdb/__main__.py` — `main` (job-id, `cli.process`,
   logging init, job-id-file, `sysdb.init`, exit code), `run` (= `doIt`, the
   `if task_has_job(...)` chain), `check_version`. The console entry
@@ -448,7 +451,7 @@ ported on demand.
   `DATA_MIGRATION_JOB`→`DataMigrationJob` (+ an automatic `DataComparisonJob`
   pass, as in Java); `DATA_COMPARISON_JOB`→`DataComparisonJob`;
   `APPLICATION_PYTHON_MIGRATION_JOB`→`ApplicationPythonMigrationJob`, **preceded
-  by `ctx.verify_and_save_schema_name_map()`** (Java `Vertica2Hashdata.java:283`)
+  by `ctx.verify_and_save_schema_name_map()`** (Java entrypoint, ~line 283)
   — the schema-table map load that no production path invoked before M10.
 - **Deferred (loud stubs):** `TESTDATA_JOB` / `QUERY_JOB` / `TRANSFER_JOB`
   dispatch branches are present in the correct order but raise
@@ -518,7 +521,7 @@ redacted, a security not a sensitivity matter).
     db/password) comes from environment variables, like `tests/live_smoke_*.py`.
   - Config generated into a scratch dir from the Java `v2h-current.json`.
 - **`test_empty_table` scenario (model → data → compare) is LIVE-GREEN** against
-  source Vertica 25.3 + target Cloudberry/Lightning 2.5.5 (incl. the auto-compare
+  source Vertica 25.3 + target Cloudberry 2.5.5 (incl. the auto-compare
   Java runs after a data job). Target DDL verified correct for MPP:
   `PARTITION BY LIST(statis_date)` (native PG14) + hash `DISTRIBUTED BY(statis_date)`.
 - **3 MPP-vs-Enterprise differences handled in the harness-generated config**
@@ -737,6 +740,50 @@ redacted, a security not a sensitivity matter).
 
 ---
 
+### M11 remaining sub-tasks (planned) 🔵
+
+Three independent PRs remain. Scenario scripts live under
+`tests/fixtures/java_e2e/end_to_end_test/test_scenario_scripts/`. These are
+**coverage** slices (no product change expected) except where a new source loader
+must be added. Effort estimate is rough and carries real uncertainty — c-3's loader
+and the dirty/boundary baselines are the main unknowns; do not treat the counts as a
+committed schedule.
+
+**M11c-3 — boundary / dirty / partition (non-HDFS).** **Blocked on first adding a
+COPY/dirty-byte source loader to `tests/e2e_init_source.py`** — these tables are in
+the DEFERRED set and not yet built. Dirty/boundary expected output must be captured
+from a real run first (do **not** pre-assume baselines); partition state is asserted
+via the catalog. Scripts:
+- `test_data_boundary_data_2.sh` — boundary values
+- `test_data_dirty.sh` — dirty bytes (0x01)
+- `test_data_dirty_2_with_0x00.sh` — dirty bytes (0x00)
+- `test_data_dirty_new_same_content_but_diff_run_config_path.sh` — same dirty content, re-run via a different config path
+- `test_demo_model_data_compare_3.sh` — partition add / drop / truncate + `--behavior-option-*`
+
+**M11d — HDFS way.** Infra is already live-proven end-to-end (Vertica EXPORT →
+webhdfs → datalake_fdw → SynxDB, 5/5 exact; CoreDNS fix in place — see risk register
+§5), so this is mostly executing the scenarios. `perf_test1` COPY fixtures get built
+with the c-3 loader. Scripts:
+- `test_data_split_hdfs.sh`
+- `test_data_split_hdfs_2.sh`
+- `test_data_migration_way_big_dataset.sh` — big_dataset HDFS way (+ `perf_test1` COPY)
+- `test_pipeline_model_data_compare_case_hd_has_more_cols_new.sh` — the HDFS tail of hd_has_more_cols (its non-HDFS head landed in c-2b)
+
+**M11e — python job + negative + offline + wrap-up.** Includes schema-MAP
+**mechanism B** (the per-table CSV map, `do-schema-map-in-script`, which rewrites
+`schema.table` refs **only inside the python job's** migrated scripts). Scripts:
+- `test-pythons.sh`, `test-pythons-manual-work.sh`, `test-pythons-quick-dev-verify.sh`, `test-pythons-tablename.sh` — the 4 `python` job-type scenarios
+- `test_demo_model_data_compare_python.sh`, `test_demo_model_data_compare_python_2.sh` — python-script model/data/compare demos
+- `test_demo_model_data_compare_python_2_4x.sh` — **the `_4x` Enterprise (4X disaggregated) variant; likely N/A for our MPP target. Confirm at M11e against the script — do not assume either way.**
+- `test_negative_scenario.sh` — negative / conversion-error paths
+- `test-offline-mode.sh` — offline mode (the code was ported in M7c; the e2e script has not been run yet)
+
+Already covered — listed only so they are not re-done: `test_data_split_2.sh` just
+adds `select-vsql` over `test_data_split.sh` (covered in c-1); `test_data_split_new.sh`
+is byte-identical to `test_data_split.sh` (covered in c-2).
+
+---
+
 ## Risk register (verify with real data; do not assume)
 
 1. **Vertica driver parity** — `vertica-python` vs the Vertica JDBC driver. Type
@@ -758,12 +805,12 @@ redacted, a security not a sensitivity matter).
      port. Giving it the RPC port 9000 errors ("making an HTTP request to a Hadoop IPC
      port"); it must be the namenode HTTP port (9870). A webhdfs *write* then 307-
      redirects to a **datanode by its advertised hostname** (`10-14-3-201:9864`).
-   - **Target read-in: HashData/SynxDB imports via a `datalake_fdw` foreign table
+   - **Target read-in: SynxDB imports via a `datalake_fdw` foreign table
      (its "GPHDFS"/HDFS external table) using HDFS RPC/libhdfs**, reaching datanodes by
      their `xferaddr` **IP** (`10.14.3.201:9866`).
    **Live findings 2026-12-11** (env `10.14.3.201`, simple auth, NameNode 9870 active,
    passwordless SSH): (a) the tool's current dst read emits `gphdfs://` PARQUET, but the
-   live target Apache Cloudberry 2.5.5 / Lightning 2.5.5 (`192.168.195.236`) has **no
+   live target Apache Cloudberry 2.5.5 (`192.168.195.236`) has **no
    gphdfs**, only `datalake_fdw` 1.0 — so dst read must move to `datalake_fdw`. The
    datalake_fdw read was **live-proven** against the existing regression parquet
    (`/user/hive/warehouse/test_db.db/parquet_snappy_test/`): `count=100, sum(id)=5050,
@@ -950,7 +997,7 @@ re-done as a thin FastAPI/Flask service as a separate track.
   `type_code`), not `java.sql.Types`, verified on live 25.3; (2) a deliberate
   deviation from Java's `isV4X()` for the partition catalog — Java's
   Cloudberry+Enterprise heuristic is wrong for Apache Cloudberry 2.5.5 / SynxDB 4.5
-  (it says Cloudberry+Lightning → isV4X=False) which uses PG14-native partitioning
+  (it says Cloudberry but not Enterprise → isV4X=False) which uses PG14-native partitioning
   and has removed `pg_partition`; so the probes now detect the catalog shape
   (`_target_uses_legacy_partition_catalog`) instead of reading `is_v4x`, which keeps
   the DDL `v4x=False` (DISTRIBUTED BY) correct while taking the native partition path.
@@ -1013,10 +1060,9 @@ re-done as a thin FastAPI/Flask service as a separate track.
   live (now catches the diff). Test updated.
 - **2026-12-11 (HDFS finding, no code change — deferred per user)** — now that an HDFS
   env exists (`10.14.3.201`, NameNode active, passwordless SSH; the
-  `lightning-bug-regression` `xs-datalake-fdw-*` cases use it), probed the M7c HDFS
+  `xs-datalake-fdw-*` regression cases use it), probed the M7c HDFS
   path against the real target: the tool's HDFS *read* side emits a **`gphdfs://` …
-  FORMAT 'PARQUET'** external table, but the target **Apache Cloudberry 2.5.5 /
-  Lightning 2.5.5 has NO `gphdfs`** — only **`datalake_fdw` 1.0** (what the regression
+  FORMAT 'PARQUET'** external table, but the target **Apache Cloudberry 2.5.5 has NO `gphdfs`** — only **`datalake_fdw` 1.0** (what the regression
   case uses). So the HDFS path as written cannot run on this target without switching
   the dst read to `datalake_fdw` (a design change), and the source Vertica→HDFS
   `EXPORT TO PARQUET` connectivity is separately unverified. **User decision: keep the

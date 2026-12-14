@@ -1,4 +1,4 @@
-"""Job interface, ported from com.hashdata.vt2hd.common.Job.
+"""Job interface, ported from common.Job.
 
 A job runs against a JobContext and returns a boolean overall result. The ctx
 type is left unannotated (forward reference) to avoid an import cycle with the

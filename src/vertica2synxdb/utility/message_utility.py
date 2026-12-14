@@ -1,4 +1,4 @@
-"""Result-code strings, ported from com.hashdata.vt2hd.utility.MessageUtility."""
+"""Result-code strings, ported from utility.MessageUtility."""
 
 __all__ = ["get_run_result_str_code", "get_run_result_str_code_sysdb"]
 

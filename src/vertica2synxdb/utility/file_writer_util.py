@@ -1,4 +1,4 @@
-"""File writing, ported from com.hashdata.vt2hd.utility.FileWriterUtil."""
+"""File writing, ported from utility.FileWriterUtil."""
 
 from typing import List
 

@@ -1,7 +1,7 @@
 """Config/regex-driven SQL statement rewriting.
 
 Ported from the rule-engine parts of
-com.hashdata.vt2hd.migrate.sqlprocess.SQLConverter.
+migrate.sqlprocess.SQLConverter.
 
 Fidelity notes (behaviour is kept identical to the Java original, quirks and all):
   - Replacement group refs (``$1``) and whole-string ``matches`` semantics go

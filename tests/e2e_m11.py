@@ -205,7 +205,7 @@ def build_config():
 
     cfg["use-metadb"] = "false"
     cfg["password-encrypted"] = "false"
-    # MPP target (Lightning/SynxDB4) does not use tablespaces; the Java default
+    # MPP target (SynxDB4) does not use tablespaces; the Java default
     # of "false" (Enterprise 存算分离, requires dfs_tablespace) would force a
     # tablespace-name for model/python jobs. Make it optional here.
     cfg["tablespace-name-optional"] = "true"

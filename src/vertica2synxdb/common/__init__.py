@@ -1,4 +1,4 @@
-"""Common types, ported from com.hashdata.vt2hd.common."""
+"""Common types, ported from the Java `common` package."""
 
 from .job_type import JobType
 from .job import Job
