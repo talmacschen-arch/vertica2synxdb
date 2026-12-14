@@ -1,4 +1,4 @@
-"""String helpers, ported from com.hashdata.vt2hd.utility.StringUtility.
+"""String helpers, ported from utility.StringUtility.
 
 Table-name helpers treat a name as ``schema.table`` (or bare ``table``), and
 operate over comma-separated lists where the Java original did.

@@ -1,4 +1,4 @@
-"""Command-line + config parsing, ported from com.hashdata.vt2hd.CmdLineArgs.
+"""Command-line + config parsing, ported from CmdLineArgs.
 
 Populates a :class:`JobContext` from, in increasing precedence:
   1. the JSON config file (``--config``) and the general config it references

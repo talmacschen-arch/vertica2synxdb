@@ -1,4 +1,4 @@
-"""DDL object model, ported from com.hashdata.vt2hd.migrate.schema.ddl.
+"""DDL object model, ported from the Java `migrate.schema.ddl` package.
 
 Each Vertica EXPORT_OBJECTS statement is parsed into a DDLObj subclass whose
 ``convert()`` emits the target (SynxDB/Cloudberry) SQL. ``convert()`` is the one

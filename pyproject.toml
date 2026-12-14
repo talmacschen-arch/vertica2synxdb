@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vertica2synxdb"
 version = "0.0.1"
-description = "Migration tool from Vertica to SynxDB (Python port of vertica2hashdata)"
+description = "Migration tool from Vertica to SynxDB (Python port of the Java migration tool)"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "Apache-2.0" }

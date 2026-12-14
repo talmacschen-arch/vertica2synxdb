@@ -1,8 +1,8 @@
 # vertica2synxdb
 
-A database migration tool from **Vertica** to **SynxDB** (Cloudberry/HashData lineage).
+A database migration tool from **Vertica** to **SynxDB** (Apache Cloudberry lineage).
 
-This is a **Python 3 port** of the Java tool `vertica2hashdata`. It is being
+This is a **Python 3 port** of the predecessor Java migration tool. It is being
 migrated **module by module**, keeping behavioural parity with the original and
 validating each module against ported unit tests and the original end-to-end
 scenario corpus.
@@ -57,6 +57,6 @@ PYTHONPATH=src python -m pytest -q
 
 ## Relationship to the original
 
-The Java source `vertica2hashdata` is the reference implementation. Each Python
+The predecessor Java tool is the reference implementation. Each Python
 module names the Java class it is ported from in its module docstring, so the
 two can be cross-checked.

@@ -1,4 +1,4 @@
-"""Job context, ported from com.hashdata.vt2hd.JobContext.
+"""Job context, ported from JobContext.
 
 A data holder for all program parameters (parsed from the command line and the
 JSON config by CmdLineArgs, which lands in M3's second half), plus the computed

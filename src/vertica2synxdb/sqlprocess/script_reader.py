@@ -1,6 +1,6 @@
 """Split a SQL script file into statement blocks.
 
-Ported from com.hashdata.vt2hd.migrate.sqlprocess.SQLScriptReader.
+Ported from migrate.sqlprocess.SQLScriptReader.
 
 A block ends at a line that (after trimming) starts with ``--`` (a single-line
 comment) or ends with ``;``. A trailing ``\\n`` is appended to every source

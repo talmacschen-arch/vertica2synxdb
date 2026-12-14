@@ -1,4 +1,4 @@
-"""Database connections, ported from com.hashdata.vt2hd.connection.ConnectionPool.
+"""Database connections, ported from connection.ConnectionPool.
 
 Three logical endpoints (``location``):
   - ``src``  — source Vertica        -> ``vertica-python``   (dialect ``vertica``)

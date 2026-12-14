@@ -1,4 +1,4 @@
-"""Subprocess helpers, ported from com.hashdata.vt2hd.utility.ProcessUtility.
+"""Subprocess helpers, ported from utility.ProcessUtility.
 
 Both forms capture **stdout only** (matching Java, which read only
 ``getInputStream``) and return the collected lines joined with ``\\n``.

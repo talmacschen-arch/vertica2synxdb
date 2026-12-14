@@ -230,13 +230,13 @@ def _target_uses_legacy_partition_catalog(ctx: JobContext) -> bool:
 
     Deliberate deviation from Java, which selected the partition-catalog query with
     ``ctx.isV4X()`` (version string contains "Cloudberry" AND "Enterprise"). That
-    test was written for the HashData *Enterprise* line and is wrong for Apache
-    Cloudberry 2.x / SynxDB 4.x (version says "Cloudberry" + "Lightning", so isV4X
+    test was written for the Enterprise product line and is wrong for Apache
+    Cloudberry 2.x / SynxDB 4.x (version says "Cloudberry" but not "Enterprise", so isV4X
     is False), which nonetheless uses PG14-native partitioning and has **removed**
     ``pg_partition`` — the legacy query errors there with ``relation "pg_partition"
     does not exist`` (confirmed on the live SynxDB 4.5 target). The catalog's shape
     is a deterministic fact, so we probe it directly instead of inferring it from a
-    product-name heuristic: ``pg_partition`` present -> legacy GP (GP6/old HashData),
+    product-name heuristic: ``pg_partition`` present -> legacy GP (GP6/older Enterprise builds),
     absent -> native (relkind='p' / pg_partitioned_table). This leaves the DDL use of
     ``is_v4x`` untouched (there v4x=False correctly keeps DISTRIBUTED BY) and keeps
     behaviour identical on a true legacy-GP target.

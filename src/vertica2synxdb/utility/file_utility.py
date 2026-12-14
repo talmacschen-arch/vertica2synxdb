@@ -1,4 +1,4 @@
-"""File helpers, ported from com.hashdata.vt2hd.utility.FileUtility.
+"""File helpers, ported from utility.FileUtility.
 
 ``list_files`` recurses (returns leaf files only), matching the Java version.
 ``generate_hdfs_data_delete_cmd`` is ported to take explicit HDFS parameters

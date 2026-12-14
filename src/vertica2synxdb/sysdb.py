@@ -1,4 +1,4 @@
-"""System-db job tracking, ported from com.hashdata.vt2hd.sysdb.SYSDBCenter.
+"""System-db job tracking, ported from sysdb.SYSDBCenter.
 
 Records migration jobs in the system db (``jobs`` table). All operations are
 no-ops when ``use_meta_db`` is False, matching the Java original.

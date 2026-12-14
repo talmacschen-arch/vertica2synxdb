@@ -1,4 +1,4 @@
-"""Job type enum, ported from com.hashdata.vt2hd.common.JobType."""
+"""Job type enum, ported from common.JobType."""
 
 from enum import Enum, auto
 

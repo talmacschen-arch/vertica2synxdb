@@ -1,4 +1,4 @@
-"""Logging, ported from com.hashdata.vt2hd.utility.LogUtility.
+"""Logging, ported from utility.LogUtility.
 
 Writes three logs, mirroring the Java original:
   - run-info log   (``v2h.runinfo.log``, appended)   — every ``print_run_info_f``

@@ -2,7 +2,7 @@
 Vertica SQL into SynxDB-compatible scripts.
 
 Ported from
-``com.hashdata.vt2hd.migrate.application.python.ApplicationPythonMigrationJob``.
+``migrate.application.python.ApplicationPythonMigrationJob``.
 This job does **no database access** — it is a pure text transformation over a
 tree of ``*.py`` scripts:
 

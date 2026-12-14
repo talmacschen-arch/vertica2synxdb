@@ -1,4 +1,4 @@
-"""SQL rewrite engine, ported from com.hashdata.vt2hd.migrate.sqlprocess.
+"""SQL rewrite engine, ported from the Java `migrate.sqlprocess` package.
 
 This package is the config/regex-driven statement-rewriting engine (the
 "conversion rules"): it turns Vertica SQL text into SynxDB/postgres SQL text by

@@ -1,4 +1,4 @@
-"""Password encrypt/decrypt, ported from com.hashdata.vt2hd.utility.SecurityUtility.
+"""Password encrypt/decrypt, ported from utility.SecurityUtility.
 
 The Java original uses ``Cipher.getInstance("AES")``, which on the JVM resolves
 to **AES/ECB/PKCS5Padding**, with a fixed base64-encoded 32-byte key (AES-256).
