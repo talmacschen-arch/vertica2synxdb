@@ -7,10 +7,10 @@
   "data-migration-way": "<placeholder_data-migration-way>",
   "load-with-copy-from": "<placeholder_load-with-copy-from>",
   "use-separate-gpfdist": "<placeholder_use-separate-gpfdist>",
-  "separate-gpfdist-datadir": "/home/gpadmin/gpfdist_data_dir_1/vertica2hashdata_gpfdist",
+  "separate-gpfdist-datadir": "/home/gpadmin/gpfdist_data_dir_1/vertica2synxdb_gpfdist",
   "separate-gpfdist-host": "<placeholder_separate-gpfdist-host>",
   "separate-gpfdist-port": "<placeholder_separate-gpfdist-port>",
-  "separate-gpfdist-external-table-path": "vertica2hashdata_gpfdist",
+  "separate-gpfdist-external-table-path": "vertica2synxdb_gpfdist",
   "hdfs-cluster-name": "paa_cluster",
   "hdfs-host": "192.168.192.233",
   "hdfs-port": "50070",
@@ -86,7 +86,7 @@
       "dest-user": "ngmoc",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=ngmoc",
-      "DSN-name": "HashDataCloudVersion_ngmoc",
+      "DSN-name": "SynxCloudVersion_ngmoc",
       "schema-name": "ngmoc",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./ngmoc"
@@ -98,7 +98,7 @@
       "dest-user": "csapsmpl",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csapsmpl",
-      "DSN-name": "HashDataCloudVersion_csapsmpl",
+      "DSN-name": "SynxCloudVersion_csapsmpl",
       "schema-name": "csapsmpl",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csapsmpl"
@@ -110,7 +110,7 @@
       "dest-user": "csap",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap",
-      "DSN-name": "HashDataCloudVersion_csap",
+      "DSN-name": "SynxCloudVersion_csap",
       "schema-name": "csap",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap"
@@ -122,7 +122,7 @@
       "dest-user": "csap661",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap661",
-      "DSN-name": "HashDataCloudVersion_csap661",
+      "DSN-name": "SynxCloudVersion_csap661",
       "schema-name": "csap661",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap661"
@@ -134,7 +134,7 @@
       "dest-user": "csap662",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap662",
-      "DSN-name": "HashDataCloudVersion_csap662",
+      "DSN-name": "SynxCloudVersion_csap662",
       "schema-name": "csap662",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap662"
@@ -146,7 +146,7 @@
       "dest-user": "csap663",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap663",
-      "DSN-name": "HashDataCloudVersion_csap663",
+      "DSN-name": "SynxCloudVersion_csap663",
       "schema-name": "csap663",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap663"
@@ -158,7 +158,7 @@
       "dest-user": "csap664",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap664",
-      "DSN-name": "HashDataCloudVersion_csap664",
+      "DSN-name": "SynxCloudVersion_csap664",
       "schema-name": "csap664",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap664"
@@ -170,7 +170,7 @@
       "dest-user": "csap760",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap760",
-      "DSN-name": "HashDataCloudVersion_csap760",
+      "DSN-name": "SynxCloudVersion_csap760",
       "schema-name": "csap760",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap760"
@@ -182,7 +182,7 @@
       "dest-user": "csap661yk",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap661yk",
-      "DSN-name": "HashDataCloudVersion_csap661yk",
+      "DSN-name": "SynxCloudVersion_csap661yk",
       "schema-name": "csap661yk",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csap661yk"
@@ -194,7 +194,7 @@
       "dest-user": "csaploc",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csaploc",
-      "DSN-name": "HashDataCloudVersion_csaploc",
+      "DSN-name": "SynxCloudVersion_csaploc",
       "schema-name": "csaploc",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csaploc"
@@ -206,7 +206,7 @@
       "dest-user": "csapprov",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csapprov",
-      "DSN-name": "HashDataCloudVersion_csapprov",
+      "DSN-name": "SynxCloudVersion_csapprov",
       "schema-name": "csapprov",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csapprov"
@@ -218,7 +218,7 @@
       "dest-user": "csaprp",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csaprp",
-      "DSN-name": "HashDataCloudVersion_csaprp",
+      "DSN-name": "SynxCloudVersion_csaprp",
       "schema-name": "csaprp",
       "do-schema-map-in-script": "true",
       "folder-subdir": "./csaprp"
@@ -230,7 +230,7 @@
       "dest-user": "csap",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap",
-      "DSN-name": "HashDataCloudVersion_csap_test",
+      "DSN-name": "SynxCloudVersion_csap_test",
       "schema-name": "",
       "do-schema-map-in-script": "false",
       "folder-subdir": "./"
@@ -242,7 +242,7 @@
       "dest-user": "csap",
       "dest-pwd": "REDACTED",
       "dest-options": "warehouse=csap",
-      "DSN-name": "HashDataCloudVersion_csap_test",
+      "DSN-name": "SynxCloudVersion_csap_test",
       "schema-name": "terrytest",
       "do-schema-map-in-script": "false",
       "folder-subdir": "./"
@@ -254,7 +254,7 @@
       "dest-user": "gpadmin",
       "dest-pwd": "REDACTED",
       "dest-options": "",
-      "DSN-name": "HashDataCloudVersion_xxx",
+      "DSN-name": "SynxCloudVersion_xxx",
       "tablespace-name": "dfs_tablespace",
       "schema-name": "csapXXX",
       "do-schema-map-in-script": "true",
@@ -267,7 +267,7 @@
       "dest-user": "gpadmin",
       "dest-pwd": "REDACTED",
       "dest-options": "",
-      "DSN-name": "HashDataCloudVersion_xxx",
+      "DSN-name": "SynxCloudVersion_xxx",
       "tablespace-name": "dfs_tablespace",
       "schema-name": "",
       "do-schema-map-in-script": "false",

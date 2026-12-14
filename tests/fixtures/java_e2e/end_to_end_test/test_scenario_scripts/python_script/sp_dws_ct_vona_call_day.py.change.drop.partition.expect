@@ -111,10 +111,10 @@ try:
     #**********************************
     #判断数据源是否存在
     #**********************************
-    #hdRP='HashDataCloudVersion_xxx'
-    #hdRP='HashDataCloudVersion_xxx'
-    #hdRP='HashDataCloudVersion_xxx'
-    hdRP='HashDataCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
     #taskPosition="判断数据源1是否存在"
     #hdsql ='''select 1 from csap661.tb_dws_ct_vona_commu_day where statis_date = '%(ARG_OPTIME_3HDAY)s'  limit 1'''% vars()

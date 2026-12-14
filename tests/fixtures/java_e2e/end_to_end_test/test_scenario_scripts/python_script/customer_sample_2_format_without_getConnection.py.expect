@@ -49,10 +49,10 @@ try:
     #*************************************************************************************************************
     #SQL体，程序开始处理
     #*************************************************************************************************************
-    hdRP='HashDataCloudVersion_xxx'
+    hdRP='SynxCloudVersion_xxx'
     conn=gethdConn(name,hdRP,conn,dates,taskPosition)
 
-    #hdRP='HashDataCloudVersion_xxx'
+    #hdRP='SynxCloudVersion_xxx'
 
     #**********************************
     #判断数据源是否存在;

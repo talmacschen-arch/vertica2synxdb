@@ -32,7 +32,7 @@ def _elements():
             {"from": "verticasql", "to": "hdsql", "match-type": "string"},
         ],
         "DSN-name": [
-            {"from": "'(?i)VerticaDM'", "to": "'HashDataCloudVersion'", "match-type": "regex"},
+            {"from": "'(?i)VerticaDM'", "to": "'SynxCloudVersion'", "match-type": "regex"},
         ],
         "python-function": [
             {"from": "vQueryExe", "to": "hdQueryExe", "match-type": "string"},
@@ -92,7 +92,7 @@ def test_job_rewrites_connection_and_elements(tmp_path):
         'taskPosition=""',
         'conn=""',
         "try:",
-        "    hdRP='HashDataCloudVersion'",
+        "    hdRP='SynxCloudVersion'",
         "    conn=gethdConn(name,hdRP,conn,dates,taskPosition)",
         "    query=hdQueryExe(hdsql,name,conn,dates,taskPosition)",
     ]
