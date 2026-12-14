@@ -74,6 +74,46 @@ def _env(name, default=None, required=False):
     return val
 
 
+def _env_bool(name, default):
+    val = os.environ.get(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _dst_conn():
+    """psycopg2 connection to the target, from the same V2S_DST_* env the harness
+    uses. For scenarios that assert a target row count directly (the Java scripts
+    did this with a hard-coded ``psql`` + ``diff`` against a ``.result.*row.expect``
+    file; we assert the count instead — same intent, no host hard-coding)."""
+    import psycopg2
+    return psycopg2.connect(
+        host=_env("V2S_DST_HOST", required=True),
+        port=int(_env("V2S_DST_PORT", "5432")),
+        dbname=_env("V2S_DST_DB", required=True),
+        user=_env("V2S_DST_USER", "gpadmin"),
+        password=_env("V2S_DST_PWD", required=True),
+        connect_timeout=15,
+    )
+
+
+def assert_target_count(table, expected):
+    """Return 0 if ``select count(*) from <table>`` on the target == expected,
+    else 1 (and print). Mirrors the Java scripts' psql-count + diff-vs-expect."""
+    conn = _dst_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("select count(*) from %s" % table)
+        got = cur.fetchone()[0]
+    finally:
+        conn.close()
+    if got == expected:
+        print("  -> assert target %s count=%d (want %d): result [pass]" % (table, got, expected))
+        return 0
+    print("  -> assert target %s count=%d (want %d): result [fail]" % (table, got, expected))
+    return 1
+
+
 # --------------------------------------------------------------------------- #
 # config generation                                                           #
 # --------------------------------------------------------------------------- #
@@ -175,6 +215,18 @@ def run_tool(argv):
     ctx.source_pwd = _env("V2S_SRC_PWD", required=True)
     ctx.dest_pwd = _env("V2S_DST_PWD", required=True)
 
+    # select-vsql uses the vsql CLI, whose -C (load-balancing) default redirects
+    # to an unreachable backend when V25 is reached via a K8s LB (see
+    # live_smoke_m7c.py / context note). Default it OFF here so select-vsql
+    # scenarios connect; override with V2S_VSQL_LOAD_BALANCE=1. (Java hardcodes -C.)
+    ctx.vsql_load_balance = _env_bool("V2S_VSQL_LOAD_BALANCE", False)
+    # The single-node CE source (k=0) emits a benign "WARNING 6046 ... 0-safe" on
+    # every connect; vsql prints it to stderr and the start-detection (Java-
+    # faithful: tolerates only "license") would call it a failure. Tolerate it
+    # here. Override/clear with V2S_VSQL_BENIGN_STDERR (comma-separated).
+    ctx.vsql_benign_stderr_markers = [
+        m for m in _env("V2S_VSQL_BENIGN_STDERR", "0-safe").split(",") if m]
+
     log_opened = False
     try:
         if ctx.log_folder:
@@ -266,9 +318,208 @@ def scenario_commu_day(config):
     ])
 
 
+# --------------------------------------------------------------------------- #
+# M11c-1: the non-HDFS pipeline family (pass-through target, decision A)        #
+#                                                                               #
+# All target tables are built pass-through (target schema = source schema), as #
+# locked for M11 — the Java scripts' `csapXXX`/`yy1` targets come from the Java #
+# warehouse's schema-MAP (do-schema-map-in-script=true, schema-name=csapXXX),   #
+# which our self_test_target does NOT do (schema-name=""). The schema-MAP        #
+# feature itself (the `normal schema map xx1->yy1` sections) is deferred to a   #
+# follow-up (c-1b) that adds a mapped warehouse. Where a Java script asserted a #
+# target state with psql + diff-vs-`.result.*row.expect`, we assert the count   #
+# via assert_target_count (same intent, no host hard-coding).                   #
+# --------------------------------------------------------------------------- #
+_ANCHOR = "csapdws.tb_dws_ct_vona_commu_day"
+
+
+def _mdc_steps(table, value, model_extra=(), data_extra=(), compare_extra=()):
+    """One model -> data -> compare triple (the unit every pipeline script repeats)."""
+    stat = (["--stat-column", "statis_date", "--stat-column-value", value]
+            if value else [])
+    return [
+        ("model", ["--job-type", "model", "--create-schema-if-not-exist", "true",
+                   "--drop-before-create", "true", "--include-table", table,
+                   *model_extra]),
+        ("data", ["--job-type", "data", "--include-table", table, *stat, *data_extra]),
+        ("compare", ["--job-type", "compare", "--include-table", table, *stat,
+                     *compare_extra]),
+    ]
+
+
+def scenario_pipeline(config):
+    """Port of ``test_pipeline_model_data_compare.sh`` pass-through sections:
+    the same partition (statis_date=20230920, 100 rows) migrated with four target
+    DDL variants — default (hash on statis_date), NO_PARTITION_COLUMN, DISTRIBUTED
+    REPLICATED, DISTRIBUTED RANDOMLY — each a full model->data->compare. (The
+    `normal schema map xx1->yy1` section needs a mapped warehouse → c-1b.)"""
+    steps = []
+    steps += _mdc_steps(_ANCHOR, "20230920")                                           # default
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-partition-column", "no_partition_column"])
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-distribution-column", "DISTRIBUTED_REPLICATED"])
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-distribution-column", "DISTRIBUTED_RANDOMLY"])
+    return _pipeline(config, steps)
+
+
+def scenario_pipeline_orientation(config):
+    """The ``--orientation column`` (column-oriented target) variants, crossed with
+    the distribution options — the column-store model DDL path."""
+    steps = []
+    steps += _mdc_steps(_ANCHOR, "20230920", model_extra=["--orientation", "column"])
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-partition-column", "no_partition_column",
+                                     "--orientation", "column"])
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-distribution-column", "DISTRIBUTED_REPLICATED",
+                                     "--orientation", "column"])
+    steps += _mdc_steps(_ANCHOR, "20230920",
+                        model_extra=["--table-distribution-column", "DISTRIBUTED_RANDOMLY",
+                                     "--orientation", "column"])
+    return _pipeline(config, steps)
+
+
+def scenario_pipeline_vsql(config):
+    """Port of ``test_pipeline_model_data_compare_2.sh``: same as the default
+    pipeline but the data step uses ``--data-migration-way select-vsql`` (the vsql
+    read path instead of gpfdist)."""
+    return _pipeline(config, _mdc_steps(
+        _ANCHOR, "20230920",
+        data_extra=["--data-migration-way", "select-vsql"]))
+
+
+def scenario_multiple_period(config):
+    """Port of ``test_pipeline_model_data_compare_multiple_period.sh``: one model,
+    then data+compare over a MULTI-period stat value (comma list + a range),
+    then a per-period compare for each of the five partitions."""
+    multi = "20230920,20230929-20231102"
+    steps = _mdc_steps(_ANCHOR, multi)
+    for v in ("20230929", "20230930", "20231101", "20231102"):
+        steps.append(("compare %s" % v,
+                      ["--job-type", "compare", "--include-table", _ANCHOR,
+                       "--stat-column", "statis_date", "--stat-column-value", v]))
+    return _pipeline(config, steps)
+
+
+def scenario_multi_table(config):
+    """Port of ``test_pipeline_model_data_compare_multiple_period_multi_table.sh``:
+    two tables (anchor + its select-into copy ``_2``) migrated together in one
+    model/data/compare, multi-period value, ``--compare-lastN 5``."""
+    t2 = "csapdws.tb_dws_ct_vona_commu_day_2"
+    tables = "%s,%s" % (_ANCHOR, t2)
+    value = "20231101,20230929-20230930,20231102"
+    stat = ["--stat-column", "statis_date", "--stat-column-value", value]
+    return _pipeline(config, [
+        ("model", ["--job-type", "model", "--create-schema-if-not-exist", "true",
+                   "--drop-before-create", "true", "--include-table", tables]),
+        ("data", ["--job-type", "data", "--include-table", tables, *stat]),
+        ("compare", ["--job-type", "compare", "--include-table", tables, *stat,
+                     "--compare-lastN", "5"]),
+    ])
+
+
+def scenario_dup_dist_col(config):
+    """Port of ``test_pipeline_model_data_compare_dup_dist_col_table.sh``:
+    model/data/compare over ``tb_dws_ct_vona_commu_day2_dup_dist_col`` (a variant
+    whose distribution column is duplicated) — exercises the dup-dist-col MODEL DDL
+    path (the table carries no seed, so data/compare run over 0 rows)."""
+    t = "csapdws.tb_dws_ct_vona_commu_day2_dup_dist_col"
+    return _pipeline(config, _mdc_steps(t, "20230920"))
+
+
+def scenario_pk_uk(config):
+    """Port of ``test_pipeline_model_data_compare_pk_uk_table.sh``: model/data/
+    compare for t_pk and t_uk (9 rows each), then the delete+reload target-count
+    checks (Java psql+diff vs .0row/.9row.expect → assert_target_count)."""
+    for t in ("csapdws.t_pk", "csapdws.t_uk"):
+        rc = _pipeline(config, _mdc_steps(t, value=None))     # whole table (no stat col)
+        if rc != 0:
+            return rc
+    # delete the target then migrate the c1=100 slice (no such row) -> 0 rows
+    tgt = "csapdws.t_pk"
+    conn = _dst_conn()
+    try:
+        conn.cursor().execute("delete from %s" % tgt)
+        conn.commit()
+    finally:
+        conn.close()
+    rc = _pipeline(config, [("data", ["--job-type", "data", "--include-table", "csapdws.t_pk",
+                                      "--stat-column", "c1", "--stat-column-value", "100"])])
+    if rc != 0:
+        return rc
+    rc = assert_target_count(tgt, 0)
+    if rc != 0:
+        return rc
+    # delete again, migrate with --try-get-data-anyway true -> full 9 rows
+    conn = _dst_conn()
+    try:
+        conn.cursor().execute("delete from %s" % tgt)
+        conn.commit()
+    finally:
+        conn.close()
+    rc = _pipeline(config, [("data", ["--job-type", "data", "--include-table", "csapdws.t_pk",
+                                      "--stat-column", "c1", "--stat-column-value", "100",
+                                      "--try-get-data-anyway", "true"])])
+    if rc != 0:
+        return rc
+    return assert_target_count(tgt, 9)
+
+
+def scenario_diff_target_table_name(config):
+    """Port of ``test_pipeline_model_data_compare_diff_target_table_name.sh``:
+    migrate the anchor into a DIFFERENTLY named target table via ``--target-table``;
+    assert the renamed table exists with 0 rows after model and 100 after data
+    (proves ``--target-table`` takes effect)."""
+    tgt_name = "tb_dws_new_ct_vona_commu_day_abc"
+    tgt_full = "csapdws.%s" % tgt_name       # pass-through: target schema = source schema
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", _ANCHOR, "--target-table", tgt_name,
+                   "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+    if assert_target_count(tgt_full, 0) != 0:
+        return 1
+    rc = run_tool(["--config", config, "--job-type", "data", "--include-table", _ANCHOR,
+                   "--target-table", tgt_name, "--stat-column", "statis_date",
+                   "--stat-column-value", "20230920",
+                   "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+    return assert_target_count(tgt_full, 100)
+
+
+_C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
+       "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
+
+
+def scenario_c1(config):
+    """Run the whole M11c-1 group; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _C1:
+        print("\n---- c1 sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 SCENARIOS = {
     "empty_table": scenario_empty_table,
     "commu_day": scenario_commu_day,
+    "pipeline": scenario_pipeline,
+    "pipeline_orientation": scenario_pipeline_orientation,
+    "pipeline_vsql": scenario_pipeline_vsql,
+    "multiple_period": scenario_multiple_period,
+    "multi_table": scenario_multi_table,
+    "dup_dist_col": scenario_dup_dist_col,
+    "pk_uk": scenario_pk_uk,
+    "diff_target_table_name": scenario_diff_target_table_name,
+    "c1": scenario_c1,
 }
 
 

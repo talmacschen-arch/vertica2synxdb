@@ -650,7 +650,9 @@ class DataMigrationJob(Job):
                 started = False
                 last_line = line
                 log_utility.print_run_info_f("vsql error stream: %s", line)
-                if "license" in line.lower():
+                low = line.lower()
+                if "license" in low or any(
+                        m.lower() in low for m in ctx.get_vsql_benign_stderr_markers()):
                     no_license = True
         if (started is False) and no_license:
             started = True
@@ -1123,6 +1125,12 @@ class DataMigrationJob(Job):
                 like_from_table = temp_cols
 
             header_clause = "HEADER" if ctx.is_column_value_header() else ""
+            if ctx.get_data_migration_way().lower() == "select-vsql":
+                # vsql writes tuples-only (-At), so the file has NO header row:
+                # force HEADER off here, exactly as Java's gpfdist path does.
+                # Without this the external table skips the first DATA row.
+                header_clause = ""
+                ctx.set_column_value_header(False)
             other_clause = " NULL AS '\\N' "
 
             separate_rel_path = ""
