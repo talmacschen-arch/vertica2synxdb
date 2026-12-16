@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. Remaining: M11c-3 (boundary/dirty/partition — needs the COPY/dirty-byte source loader first), M11d (HDFS way — infra already live-proven), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b + M11c-3a done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. Remaining: M11c-3b (dirty 0x01/0x00 + demo_3 partition — c-3a landed the vsql source loader + boundary pipeline, live-green), M11d (HDFS way — infra already live-proven), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
 
 ---
 
@@ -47,8 +47,9 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11c-1 | pass-through model→data→compare scenarios (dist/partition/orientation/vsql/multi-period/multi-table/dup-dist/pk-uk/diff-target-name), live-green | ✅ | 2026-12-14 | PR #22 |
 | &nbsp;&nbsp;↳ M11c-1b | schema-MAP remap (schema-name collapse csapdws→csapXXX; schema-map JSON xx1→yy1) model→data→compare, live-green | ✅ | 2026-12-14 | PR #23 |
 | &nbsp;&nbsp;↳ M11c-2 | data-path flag variants (batch-size, separator, extra-where, data-split), live-green | ✅ | 2026-12-14 | PR #24 |
-| &nbsp;&nbsp;↳ M11c-2b | model-only (drop-before-create semantics + rename, --orientation column) + target-wider-than-source, live-green (catalog-verified) | ✅ | 2026-12-14 | this PR |
-| &nbsp;&nbsp;↳ M11c-3 | boundary / dirty (0x01, 0x00) / partition (demo_3 add·drop·truncate + `--behavior-option-*`) — **needs a COPY/dirty-byte source loader first** | 🔵 planned | — | — |
+| &nbsp;&nbsp;↳ M11c-2b | model-only (drop-before-create semantics + rename, --orientation column) + target-wider-than-source, live-green (catalog-verified) | ✅ | 2026-12-14 | PR #25 |
+| &nbsp;&nbsp;↳ M11c-3a | source loader for boundary/dirty tables (vsql for 0x00) + boundary pipeline, live-green | ✅ | 2026-12-16 | this PR |
+| &nbsp;&nbsp;↳ M11c-3b | dirty 0x01/0x00 (negative-path + delimiter/select-vsql/copy-from/replace-0x01/encoding variants) + demo_3 partition | 🔵 planned | — | — |
 | &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | 🔵 planned | — | — |
 | &nbsp;&nbsp;↳ M11e | python job ×4 + 2 python demos + negative + offline-mode + schema-MAP mechanism B (per-table CSV) | 🔵 planned | — | — |
 
@@ -738,6 +739,41 @@ redacted, a security not a sensitivity matter).
   **306 passed / 12 skipped**. (`test-model-STATIS_DATE.sh` drops+recreates the
   target `csaprp` schema as part of the rename test — non-destructive to the db.)
 
+#### M11c-3a — source loader (boundary/dirty) + boundary pipeline ✅ (2026-12-16)
+- **`tests/e2e_init_source.py` gained a second loader, `VSQL_FILES`.** The clean-set
+  stays on the `vertica_python` / `split_statements` path; the boundary/dirty
+  fixtures are now applied with **`vsql -f`** (`apply_file_vsql`). This is required,
+  not cosmetic: `public.tb_dirty_data_2.has0x00.sql` embeds a raw **`0x00`** byte that
+  the `vertica_python` text protocol **cannot** transmit — it fails with
+  `Severity: ERROR, Message: Invalid message format … pq_getmsgend` (SQLSTATE 08V01).
+  `vsql -f` loads the whole file (confirmed live), mirroring how the Java author built
+  these source tables by hand. On read-back Vertica returns the `0x00` as `0xff`
+  (default strict UTF-8 decode then raises `invalid start byte`) — exactly the
+  behaviour `test_data_dirty_2_with_0x00.sh` exercises.
+- **The old "COPY block" label was wrong.** `boundrary_data[_2]` and `tb_dirty_data`
+  are plain multi-row `insert` scripts (backslash escapes `\N` `\.`, an embedded
+  newline, a raw `0x01`); they load either way but go through `vsql` too for one
+  uniform dirty-data path. Only `perf_test1` is a genuine `COPY FROM` CSV (stays
+  DEFERRED → M11d); `db_init*` are target-side and never ported.
+- **Loader safety:** `ON_ERROR_STOP=1` so a partial load never reports success; the
+  source password is passed only via the child process's `VSQL_PASSWORD` env (never on
+  argv, so it never appears in `ps`); binary path overridable via `V2S_VSQL_BIN`.
+- **Baselines captured from the real load** (not pre-assumed), added to `EXPECT`:
+  `csapdws.t_boundrary_data`=43, `csapdws.t_boundrary_data_2`=41,
+  `public.tb_dirty_data`=6, `public.tb_dirty_data_2`=13. (`count(*)` does not decode
+  `c2`, so the `0x00`/`0xff` bytes do not break verification.)
+- **`data_boundary` scenario** (port of `test_data_boundary_data_2.sh`, which despite
+  its name drives `csapdws.t_boundrary_data`) is **live-green**: model → data
+  (gpfdist) → compare → data (select-vsql) → compare → five compare shapes
+  (`--compare-do-total-row-count-if-count-a-column false`, `--compare-type count`,
+  `--compare-algorithm sum`, `--compare-type specificColumn --compare-column c2`, and
+  that + `--compare-algorithm sum`). The specific-column compare validates
+  `sum(length(c2))` = 103 on both sides over the boundary values (NULL, empty string,
+  backslashes, shell specials, embedded newline).
+- **No product change** — source-harness coverage only. New harness: `_T_BOUNDARY`,
+  `scenario_data_boundary`, and the `c3` group (`_C3`/`scenario_c3`). Full suite
+  **306 passed / 12 skipped**; live `data_boundary` PASS.
+
 ---
 
 ### M11 remaining sub-tasks (planned) 🔵
@@ -749,16 +785,32 @@ must be added. Effort estimate is rough and carries real uncertainty — c-3's l
 and the dirty/boundary baselines are the main unknowns; do not treat the counts as a
 committed schedule.
 
-**M11c-3 — boundary / dirty / partition (non-HDFS).** **Blocked on first adding a
-COPY/dirty-byte source loader to `tests/e2e_init_source.py`** — these tables are in
-the DEFERRED set and not yet built. Dirty/boundary expected output must be captured
-from a real run first (do **not** pre-assume baselines); partition state is asserted
-via the catalog. Scripts:
-- `test_data_boundary_data_2.sh` — boundary values
-- `test_data_dirty.sh` — dirty bytes (0x01)
-- `test_data_dirty_2_with_0x00.sh` — dirty bytes (0x00)
-- `test_data_dirty_new_same_content_but_diff_run_config_path.sh` — same dirty content, re-run via a different config path
-- `test_demo_model_data_compare_3.sh` — partition add / drop / truncate + `--behavior-option-*`
+**M11c-3 — boundary / dirty / partition (non-HDFS).** Split into c-3a (DONE) + c-3b.
+
+**c-3a — source loader + boundary (DONE, 2026-12-16).** The blocker was building the
+DEFERRED boundary/dirty source tables. Resolved: the "COPY/dirty-byte" label was
+inaccurate — `boundrary_data[_2]` and `tb_dirty_data` are *insert* scripts (backslash
+escapes, embedded newline, raw `0x01`) that load fine; only `tb_dirty_data_2` carries
+a raw **`0x00`** that the `vertica_python` text protocol cannot transmit (fails with
+`Invalid message format` / `pq_getmsgend`). So `e2e_init_source.py` grew a second
+loader, `VSQL_FILES`, applying these four files via **`vsql -f`** (ON_ERROR_STOP,
+password only in the child's `VSQL_PASSWORD` env) — faithfully mirroring how the Java
+author built them by hand; `vsql` loads the `0x00` row (Vertica then returns it as
+`0xff` on read, exactly the behaviour the 0x00 scenario tests). Row-count baselines
+captured from the real load: `t_boundrary_data`=43, `t_boundrary_data_2`=41,
+`tb_dirty_data`=6, `tb_dirty_data_2`=13. Scenario `data_boundary`
+(`test_data_boundary_data_2.sh` — which drives `csapdws.t_boundrary_data`) is
+live-green: model → data (gpfdist) → compare → data (select-vsql) → compare → five
+compare shapes (row-count toggle, count, sum, specificColumn c2, specificColumn c2+sum).
+Still DEFERRED: `perf_test1` (a real `COPY FROM` CSV → M11d) and target `db_init*`.
+
+**c-3b — dirty + partition (planned).** Dirty expected output must still be captured
+from a real run first (do **not** pre-assume baselines); partition state asserted via
+the catalog. Scripts:
+- `test_data_dirty.sh` — dirty bytes (0x01): default data **expected to FAIL** (0x01 == default delimiter), then delimiter (`x02`/`|`) + select-vsql + copy-from + `--do-replace-0x01` variants that pass
+- `test_data_dirty_2_with_0x00.sh` — dirty bytes (0x00): default + select-vsql fail, `x02` passes (0x00→`efbfbd`), `--extable-create-encoding LATIN1` passes
+- `test_data_dirty_new_same_content_but_diff_run_config_path.sh` — same 0x01 content, re-run via a symlinked relative config path
+- `test_demo_model_data_compare_3.sh` — partition add / drop / truncate + `--behavior-option-*` (41 run.sh invocations + `.expect` row-count diffs via target psql)
 
 **M11d — HDFS way.** Infra is already live-proven end-to-end (Vertica EXPORT →
 webhdfs → datalake_fdw → SynxDB, 5/5 exact; CoreDNS fix in place — see risk register
