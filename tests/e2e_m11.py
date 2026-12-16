@@ -844,6 +844,61 @@ def scenario_c2b(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# M11c-3 — boundary / dirty / partition. Needs the boundary+dirty source tables #
+# built by tests/e2e_init_source.py (VSQL_FILES). This PR lands the source      #
+# loader + the all-positive boundary pipeline; the dirty (negative-path) and    #
+# partition (demo_3) scenarios follow in later c-3 PRs.                         #
+# --------------------------------------------------------------------------- #
+_T_BOUNDARY = "csapdws.t_boundrary_data"
+
+
+def scenario_data_boundary(config):
+    """Port of test_data_boundary_data_2.sh (which, despite its name, drives
+    csapdws.t_boundrary_data — the table full of boundary values: NULL, empty
+    string, the COPY end-marker ``\\.``, ``\\N``, every shell special char, and an
+    embedded newline). One all-positive pipeline: model -> data (gpfdist) ->
+    compare, then the same data via select-vsql, then five extra compare shapes
+    (row-count toggle, count-only, sum algorithm, specific-column c2, and
+    specific-column c2 + sum). Every step must pass."""
+    t = _T_BOUNDARY
+    steps = [
+        ("model", ["--job-type", "model", "--create-schema-if-not-exist", "true",
+                   "--drop-before-create", "true", "--include-table", t]),
+        ("data (gpfdist)", ["--job-type", "data", "--include-table", t]),
+        ("compare", ["--job-type", "compare", "--include-table", t]),
+        ("data (select-vsql)", ["--job-type", "data", "--data-migration-way",
+                                "select-vsql", "--include-table", t]),
+        ("compare", ["--job-type", "compare", "--include-table", t]),
+        ("compare no-col-rowcount", ["--job-type", "compare", "--include-table", t,
+            "--compare-do-total-row-count-if-count-a-column", "false"]),
+        ("compare count", ["--job-type", "compare", "--include-table", t,
+                           "--compare-type", "count"]),
+        ("compare sum", ["--job-type", "compare", "--include-table", t,
+                         "--compare-algorithm", "sum"]),
+        ("compare specificColumn c2", ["--job-type", "compare", "--include-table", t,
+            "--compare-type", "specificColumn", "--compare-column", "c2"]),
+        ("compare specificColumn c2 sum", ["--job-type", "compare", "--include-table", t,
+            "--compare-type", "specificColumn", "--compare-column", "c2",
+            "--compare-algorithm", "sum"]),
+    ]
+    return _pipeline(config, steps)
+
+
+_C3 = ["data_boundary"]
+
+
+def scenario_c3(config):
+    """Run the M11c-3 group landed so far; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _C3:
+        print("\n---- c3 sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -883,6 +938,8 @@ SCENARIOS = {
     "model_statis_month": scenario_model_statis_month,
     "hd_has_more_cols": scenario_hd_has_more_cols,
     "c2b": scenario_c2b,
+    "data_boundary": scenario_data_boundary,
+    "c3": scenario_c3,
 }
 
 

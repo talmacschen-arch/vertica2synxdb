@@ -17,11 +17,20 @@ Design decisions (M11b, see PORTING_PLAN / memory):
     never port ``db_init.sql`` / ``test-init-drop-create-db.sh``.
   * **Idempotent.** Every applied file is self-contained (``drop ... if exists`` +
     ``create schema if not exists``), so re-running rebuilds cleanly.
-  * **Clean set only, for now.** Files that embed a Vertica ``COPY`` block or raw
-    ``0x00`` / ``0x01`` bytes inside literals are DEFERRED to the sub-task that
-    ports the scenario actually using them (they need a COPY / dirty-byte loader,
-    which no M11b acceptance table needs — building it now would be speculative).
-    See ``DEFERRED`` below.
+  * **Two loaders (M11c-3).** The clean-set files are applied with
+    ``vertica_python`` (the :func:`split_statements` path). The boundary / dirty
+    fixtures are applied instead with **``vsql -f``** (``VSQL_FILES``) — faithfully
+    reproducing how the Java author built those source tables by hand. This is not
+    cosmetic: ``tb_dirty_data_2`` embeds a raw ``0x00`` byte that cannot be sent
+    over the ``vertica_python`` text protocol at all (it fails with
+    ``Invalid message format`` / ``pq_getmsgend``), whereas ``vsql -f`` loads it
+    (Vertica then returns the byte as ``0xff`` on read-back — exactly the behaviour
+    the ``0x00`` scenario exercises). ``tb_dirty_data`` (``0x01``) and the two
+    ``boundrary_data`` tables are *insert* scripts (not ``COPY`` blocks, despite an
+    older note) and load either way; they go through ``vsql`` too so there is one
+    uniform dirty-data path. Still DEFERRED: ``perf_test1`` (a real ``COPY FROM``
+    CSV — the perf/big-dataset scenario, ~M11d) and the target-side ``db_init*``
+    (hand-maintained on ``db1test_synxdb``, never ported). See ``DEFERRED`` below.
   * **Env-driven.** Connection comes from the same ``V2S_SRC_*`` env vars as
     ``tests/e2e_m11.py`` — nothing about the environment is hard-coded (repo is
     PUBLIC). No password is ever written to disk.
@@ -35,6 +44,7 @@ Exit 0 = all clean-set tables built & verified; non-zero = a statement failed.
 """
 
 import os
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -72,13 +82,21 @@ CLEAN_FILES = [
     "csaprp.tb_rp_ct_vona_busi_hand_succ_day4.create_table.sql",
 ]
 
+# Boundary / dirty source files, applied via ``vsql -f`` (not vertica_python):
+# these are *insert* scripts carrying backslash escapes, embedded newlines and raw
+# control bytes (0x01, and — in tb_dirty_data_2 — 0x00, which the vertica_python
+# text protocol cannot carry). vsql loads all of them, mirroring how the Java
+# author built these source tables by hand. Applied after CLEAN_FILES.
+VSQL_FILES = [
+    "csapdws.boundrary_data.table.sql",      # csapdws.t_boundrary_data
+    "csapdws.boundrary_data_2.table.sql",    # csapdws.t_boundrary_data_2
+    "public.tb_dirty_data.sql",              # public.tb_dirty_data (0x01)
+    "public.tb_dirty_data_2.has0x00.sql",    # public.tb_dirty_data_2 (0x00 + 0x01)
+]
+
 # Deferred — applied by the sub-task that ports the scenario using them.
 DEFERRED = {
-    "public.perf_test1.sql": "COPY block (perf/big-dataset scenario, ~M11d)",
-    "csapdws.boundrary_data.table.sql": "COPY block (boundary scenarios, ~M11c)",
-    "csapdws.boundrary_data_2.table.sql": "COPY block (boundary scenarios, ~M11c)",
-    "public.tb_dirty_data.sql": "raw 0x01 bytes (dirty-data scenario, ~M11c)",
-    "public.tb_dirty_data_2.has0x00.sql": "raw 0x00/0x01 bytes (dirty-0x00 scenario, ~M11c)",
+    "public.perf_test1.sql": "real COPY FROM CSV (perf/big-dataset scenario, ~M11d)",
     "db_init.sql": "TARGET UDF pack — hand-maintained on db1test_synxdb (not ported)",
     "db_init_hdfs.sql": "TARGET HDFS UDFs — hand-maintained (not ported)",
 }
@@ -91,6 +109,13 @@ EXPECT = {
     "csapdws.empty_table": ("rows", 0),
     "csapdws.t_pk": ("rows", 9),
     "csapdws.t_uk": ("rows", 9),
+    # VSQL_FILES baselines — row counts captured from a real vsql load on live
+    # Vertica 25.3 (do NOT pre-assume; these were observed). count(*) does not
+    # decode c2, so the 0x00 bytes in tb_dirty_data_2 do not break the check.
+    "csapdws.t_boundrary_data": ("rows", 43),
+    "csapdws.t_boundrary_data_2": ("rows", 41),
+    "public.tb_dirty_data": ("rows", 6),
+    "public.tb_dirty_data_2": ("rows", 13),
 }
 # The anchor must end up seeded (testdata = 54 rows across statis_date 20230920..).
 ANCHOR = "csapdws.tb_dws_ct_vona_commu_day"
@@ -162,6 +187,42 @@ def apply_file(cur, path):
     return len(stmts)
 
 
+def apply_file_vsql(path):
+    """Apply a source file through the native ``vsql`` client (not vertica_python).
+
+    Needed for the boundary / dirty fixtures: ``tb_dirty_data_2`` carries a raw
+    ``0x00`` byte that the vertica_python text protocol cannot transmit (it fails
+    with ``Invalid message format`` / ``pq_getmsgend``), while ``vsql -f`` loads
+    the whole file. ``ON_ERROR_STOP=1`` makes any failed statement fail the file
+    (non-zero return) so a partial load is never silently reported as success.
+
+    The password is passed only through the child's ``VSQL_PASSWORD`` env, never
+    on argv (so it never appears in ``ps``). Binary path is ``V2S_VSQL_BIN``
+    (default ``/usr/local/bin/vsql``, overridable)."""
+    vsql = _env("V2S_VSQL_BIN", "/usr/local/bin/vsql")
+    child_env = dict(os.environ)
+    child_env["VSQL_PASSWORD"] = _env("V2S_SRC_PWD", required=True)
+    cmd = [
+        vsql,
+        "-h", _env("V2S_SRC_HOST", required=True),
+        "-p", _env("V2S_SRC_PORT", "5433"),
+        "-U", _env("V2S_SRC_USER", "dbadmin"),
+        "-d", _env("V2S_SRC_DB", required=True),
+        "-v", "ON_ERROR_STOP=1",
+        "-f", path,
+    ]
+    # Capture as bytes: a dirty-data file's trailing SELECT can print non-UTF-8
+    # bytes that would break text-mode decoding of the child's stdout.
+    r = subprocess.run(cmd, env=child_env,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode != 0:
+        raise RuntimeError(
+            "vsql failed on %s (rc=%d):\n  stdout: %s\n  stderr: %s"
+            % (os.path.basename(path), r.returncode,
+               r.stdout[-800:].decode("utf-8", "replace"),
+               r.stderr[-800:].decode("utf-8", "replace")))
+
+
 def connect():
     import vertica_python  # lazy; lives in user site-packages (do not run with -I)
     return vertica_python.connect(
@@ -223,6 +284,11 @@ def main(argv=None):
                 conn.commit()
             except Exception:
                 pass
+            print("== applying boundary/dirty source files (via vsql) ==")
+            for fn in VSQL_FILES:
+                path = os.path.join(_INIT, fn)
+                apply_file_vsql(path)
+                print("  applied %-55s (vsql -f)" % fn)
             if DEFERRED:
                 print("\n== deferred (not applied) ==")
                 for fn, why in DEFERRED.items():
