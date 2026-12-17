@@ -326,6 +326,23 @@ def _pipeline(config, steps):
     return 0
 
 
+def _run_expect(config, label, extra, expect_pass):
+    """Run one tool invocation (source=self_test_source, target=self_test_target)
+    and check its exit code against the EXPECTED outcome. Unlike :func:`_pipeline`
+    (every step must pass), the dirty scenarios have negative-path steps — the Java
+    script's ``if [ $? -eq 0 ]; then exit`` — a load that MUST fail. Returns 0 when
+    the observed outcome matches ``expect_pass``, else 1."""
+    argv = ["--config", config] + extra + [
+        "--source-warehouse", "self_test_source",
+        "--target-warehouse", "self_test_target",
+    ]
+    rc = run_tool(argv)
+    ok = (rc == 0) if expect_pass else (rc != 0)
+    print("  -> %s: rc=%d want=%s result [%s]"
+          % (label, rc, "pass" if expect_pass else "fail", "pass" if ok else "fail"))
+    return 0 if ok else 1
+
+
 # --------------------------------------------------------------------------- #
 # scenarios                                                                    #
 # --------------------------------------------------------------------------- #
@@ -846,9 +863,9 @@ def scenario_c2b(config):
 
 # --------------------------------------------------------------------------- #
 # M11c-3 — boundary / dirty / partition. Needs the boundary+dirty source tables #
-# built by tests/e2e_init_source.py (VSQL_FILES). This PR lands the source      #
-# loader + the all-positive boundary pipeline; the dirty (negative-path) and    #
-# partition (demo_3) scenarios follow in later c-3 PRs.                         #
+# built by tests/e2e_init_source.py (VSQL_FILES). c-3a landed the source loader  #
+# + the all-positive boundary pipeline; c-3b adds the dirty negative-path        #
+# scenarios below; the partition (demo_3) scenario follows in c-3c.             #
 # --------------------------------------------------------------------------- #
 _T_BOUNDARY = "csapdws.t_boundrary_data"
 
@@ -885,7 +902,107 @@ def scenario_data_boundary(config):
     return _pipeline(config, steps)
 
 
-_C3 = ["data_boundary"]
+_T_DIRTY = "public.tb_dirty_data"
+_T_DIRTY2 = "public.tb_dirty_data_2"
+
+
+def _dirty_model_step(t):
+    return ("model", ["--job-type", "model", "--create-schema-if-not-exist", "true",
+                      "--drop-before-create", "true", "--include-table", t], True)
+
+
+def scenario_data_dirty(config):
+    """Port of test_data_dirty.sh on public.tb_dirty_data (a row carries a raw
+    0x01 byte — the DEFAULT column separator — plus a double-quote, which earlier
+    versions mishandled). model, then the default data load MUST FAIL (0x01
+    collides with the delimiter), then nine variants that all pass: a non-colliding
+    separator (``x02`` / ``|``) over each of the three load ways (gpfdist /
+    select-vsql / copy-from), and ``--do-replace-0x01`` (strips the 0x01) over the
+    same three ways. Every passing load lands all 6 source rows.
+
+    Baselines captured live on SynxDB4 4.5.5-rc.4 (not pre-assumed): default FAILs,
+    all nine variants PASS, final target count = 6."""
+    t = _T_DIRTY
+    steps = [
+        _dirty_model_step(t),
+        ("data default (0x01 == delimiter -> must FAIL)",
+         ["--job-type", "data", "--include-table", t], False),
+        ("compare after failed load (-> must FAIL)",
+         ["--job-type", "compare", "--include-table", t], False),
+    ]
+    variants = [
+        ("x02", ["--column-value-separator", "x02"]),
+        ("pipe", ["--column-value-separator", "|"]),
+        ("x02 select-vsql", ["--column-value-separator", "x02", "--data-migration-way", "select-vsql"]),
+        ("pipe select-vsql", ["--column-value-separator", "|", "--data-migration-way", "select-vsql"]),
+        ("x02 copy-from", ["--column-value-separator", "x02", "--load-with-copy-from", "true"]),
+        ("pipe copy-from", ["--column-value-separator", "|", "--load-with-copy-from", "true"]),
+        ("replace-0x01", ["--do-replace-0x01", "true"]),
+        ("replace-0x01 select-vsql", ["--do-replace-0x01", "true", "--data-migration-way", "select-vsql"]),
+        ("replace-0x01 copy-from", ["--do-replace-0x01", "true", "--load-with-copy-from", "true"]),
+    ]
+    for name, flags in variants:
+        steps.append(("data " + name, ["--job-type", "data", "--include-table", t] + flags, True))
+        steps.append(("compare " + name, ["--job-type", "compare", "--include-table", t], True))
+    for label, extra, expect in steps:
+        if _run_expect(config, label, extra, expect) != 0:
+            return 1
+    return assert_target_count(t, 6)
+
+
+def scenario_data_dirty_2(config):
+    """Port of test_data_dirty_2_with_0x00.sh on public.tb_dirty_data_2 (a row
+    carries a raw 0x00 byte). model, then:
+
+      * default (gpfdist) load -> FAIL;
+      * **``x02`` load -> FAIL on OUR stack (DIVERGES from the Java/JDBC env).**
+        The gpfdist (default) way reads the source row via vertica_python; Vertica
+        returns the 0x00 as 0xff and the driver's strict UTF-8 decode raises
+        ``UnicodeDecodeError: can't decode byte 0xff`` BEFORE any delimiter is
+        applied, so the separator is irrelevant. The Java comment itself flagged
+        the x02 pass as env-specific ("strange in my opinion ... in java select
+        with my vertica env"); this is Risk #1 (vertica-python vs JDBC dirty-byte
+        parity), not a port bug.
+      * select-vsql with the default UTF8 ext-table encoding -> FAIL (vsql dumps
+        0x00 as 0xff to file; the target external table rejects 0xff for UTF8);
+      * select-vsql + ``--extable-create-encoding LATIN1`` -> PASS (every byte is
+        valid LATIN1, and the vsql path never goes through the Python decode), and
+        the same with copy-from -> PASS. Both land all 13 rows.
+
+    Baselines captured live on SynxDB4 4.5.5-rc.4 (not pre-assumed)."""
+    t = _T_DIRTY2
+    steps = [
+        _dirty_model_step(t),
+        ("data default (0x00/0xff -> must FAIL)",
+         ["--job-type", "data", "--include-table", t], False),
+        ("compare after failed load (-> must FAIL)",
+         ["--job-type", "compare", "--include-table", t], False),
+        ("data x02 (vertica_python 0xff decode -> must FAIL; DIVERGES from Java)",
+         ["--job-type", "data", "--include-table", t, "--column-value-separator", "x02"], False),
+        ("compare after x02 (-> must FAIL)",
+         ["--job-type", "compare", "--include-table", t], False),
+        ("data pipe select-vsql, UTF8 ext table (0xff -> must FAIL)",
+         ["--job-type", "data", "--include-table", t, "--column-value-separator", "|",
+          "--data-migration-way", "select-vsql"], False),
+        ("compare after vsql-UTF8 (-> must FAIL)",
+         ["--job-type", "compare", "--include-table", t], False),
+        ("data pipe select-vsql LATIN1 (-> PASS)",
+         ["--job-type", "data", "--include-table", t, "--column-value-separator", "|",
+          "--data-migration-way", "select-vsql", "--extable-create-encoding", "LATIN1"], True),
+        ("compare vsql-LATIN1", ["--job-type", "compare", "--include-table", t], True),
+        ("data pipe select-vsql copy-from LATIN1 (-> PASS)",
+         ["--job-type", "data", "--include-table", t, "--column-value-separator", "|",
+          "--data-migration-way", "select-vsql", "--load-with-copy-from", "true",
+          "--extable-create-encoding", "LATIN1"], True),
+        ("compare vsql-copy-from-LATIN1", ["--job-type", "compare", "--include-table", t], True),
+    ]
+    for label, extra, expect in steps:
+        if _run_expect(config, label, extra, expect) != 0:
+            return 1
+    return assert_target_count(t, 13)
+
+
+_C3 = ["data_boundary", "data_dirty", "data_dirty_2"]
 
 
 def scenario_c3(config):
@@ -939,6 +1056,8 @@ SCENARIOS = {
     "hd_has_more_cols": scenario_hd_has_more_cols,
     "c2b": scenario_c2b,
     "data_boundary": scenario_data_boundary,
+    "data_dirty": scenario_data_dirty,
+    "data_dirty_2": scenario_data_dirty_2,
     "c3": scenario_c3,
 }
 
