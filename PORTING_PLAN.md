@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b + M11c-3a + M11c-3b done. M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. M11c-3b = the dirty negative-path slice: `scenario_data_dirty` (0x01, nine pass variants, count 6) + `scenario_data_dirty_2` (0x00, LATIN1 ext-encoding, count 13) live-green via a new pass/fail-aware step runner `_run_expect`. One documented divergence: the 0x00 `x02` step FAILs here (vertica_python strict-UTF-8 `0xff` decode, Risk #1 driver parity) where the Java/JDBC env passed it — faithful tool behaviour, not a port bug. Remaining: M11c-3c (symlinked/relative config-path dirty re-run + demo_3 partition), M11d (HDFS way — infra already live-proven), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b + M11c-3a + M11c-3b + M11c-3c done (M11c-3 complete). M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. M11c-3b = the dirty negative-path slice: `scenario_data_dirty` (0x01, nine pass variants, count 6) + `scenario_data_dirty_2` (0x00, LATIN1 ext-encoding, count 13) live-green via a new pass/fail-aware step runner `_run_expect`. One documented divergence: the 0x00 `x02` step FAILs here (vertica_python strict-UTF-8 `0xff` decode, Risk #1 driver parity) where the Java/JDBC env passed it — faithful tool behaviour, not a port bug. M11c-3c = demo_3 partition clean-behavior (how the data job clears a destination partition before reload across month/year/date-partitioned + non-partitioned tables × two --behavior-option flags) asserted by grepping the SQL the tool EMITS (`add_partition`/`drop_partition`/`delete`/`truncate partition`/child-table name) via a new stdout-capture `_run_capture` + `_check_message`, plus six stat-column-value format negatives and the relative/symlinked config-path dirty re-run — all live-green. **M11c-3 complete.** Remaining: M11d (HDFS way — infra already live-proven), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
 
 ---
 
@@ -50,7 +50,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11c-2b | model-only (drop-before-create semantics + rename, --orientation column) + target-wider-than-source, live-green (catalog-verified) | ✅ | 2026-12-14 | PR #25 |
 | &nbsp;&nbsp;↳ M11c-3a | source loader for boundary/dirty tables (vsql for 0x00) + boundary pipeline, live-green | ✅ | 2026-12-16 | PR #30 |
 | &nbsp;&nbsp;↳ M11c-3b | dirty 0x01 (9 pass variants) + dirty 0x00 (LATIN1 ext-enc), negative-path aware, live-green | ✅ | 2026-12-17 | this PR |
-| &nbsp;&nbsp;↳ M11c-3c | symlinked/relative config-path dirty re-run + demo_3 partition (add/drop/truncate) | 🔵 planned | — | — |
+| &nbsp;&nbsp;↳ M11c-3c | demo_3 partition clean-behavior (emitted-SQL asserted) + relative/symlinked config-path dirty re-run, live-green | ✅ | 2026-12-17 | this PR |
 | &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | 🔵 planned | — | — |
 | &nbsp;&nbsp;↳ M11e | python job ×4 + 2 python demos + negative + offline-mode + schema-MAP mechanism B (per-table CSV) | 🔵 planned | — | — |
 
@@ -828,14 +828,38 @@ step runner `_run_expect` (the counterpart of `_pipeline` for the Java scripts'
   (`0xff` rejected), and `--extable-create-encoding LATIN1` PASSes (+ copy-from),
   both landing 13 rows. This is faithful tool behaviour, not a port bug.
 
-**c-3c — symlinked config-path dirty re-run + partition (planned).** Catalog-asserted
-partition state (do **not** pre-assume). Scripts:
-- `test_data_dirty_new_same_content_but_diff_run_config_path.sh` — same 0x01 content,
-  re-run via a relative/symlinked config path (the Java `ln -s run.sh` aspect is a
-  shell-harness concern absent from our in-process driver; the portable intent is
-  "config resolved through a relative/symlinked path")
-- `test_demo_model_data_compare_3.sh` — partition add / drop / truncate +
-  `--behavior-option-*` (41 run.sh invocations + `.expect` row-count diffs via target psql)
+**c-3c — demo_3 partition clean-behavior + relative config-path (DONE, 2026-12-17).**
+Baselines captured from a real run first (not pre-assumed). New harness only (no
+product change): `_run_capture` (captures a run's stdout+stderr, the counterpart of
+the Java `run.sh … > temp1.out 2>&1`) + `_check_message` (the expect/unexpect grep),
+plus `scenario_demo_3` and `scenario_data_dirty_relpath`, both added to the `c3`
+group. Full suite **306 passed / 12 skipped**; live `c3` (boundary + 2 dirty + demo_3
++ relpath) PASS.
+- `test_demo_model_data_compare_3.sh` — the heart of the slice. Target schema
+  `csapXXX` (mechanism-A collapse). Verifies, **by asserting the SQL the data job
+  emits**, how it clears a destination partition before reload:
+  - month-/year-partitioned table, migrating on `statis_date` (NOT the partition
+    column) → `add_partition(…, '202309'|'2023')` + a scoped `delete … where
+    statis_date=… and statis_month|year=…`, never `drop_partition`;
+  - `--behavior-option-data-migration-clean-with-trunc-partition` → same, and never
+    emits `truncate partition`; `--behavior-option-use-child-partition-table-name`
+    → the delete targets the `_1_prt_p_…` child;
+  - date-partitioned table (partition col **==** stat col) → `drop_partition(…,
+    '20230922')` by default (no add/delete), or `add_partition` + `truncate
+    partition` under the trunc flag;
+  - non-partitioned table → a plain `delete … where statis_date=…`, never any
+    partition verb.
+  Plus six `--stat-column-value` format negatives (year=4 / month=6 / day=8 digits),
+  each asserted to fail with the exact `invalid stat-column-value` error (not merely
+  non-zero). All four target tables settle at 4 rows (clean-before-load idempotent).
+  The 4 source tables come from `csapdws.statis_m_y_d_nopart.table.sql` (already in
+  `CLEAN_FILES`); `add_partition`/`drop_partition` UDFs verified live.
+- `test_data_dirty_new_same_content_but_diff_run_config_path.sh` — the Java `ln -s
+  run.sh` aspect is a shell-wrapper concern absent from our in-process driver; the
+  portable intent (config + its companions loaded through a **relative, symlinked**
+  path) is asserted by symlinking the generated config dir into a scratch CWD and
+  driving the 0x01 dirty subset with `--config ./v2h-current.json` (default load
+  FAILs, `x02` PASSes, count 6).
 
 **M11d — HDFS way.** Infra is already live-proven end-to-end (Vertica EXPORT →
 webhdfs → datalake_fdw → SynxDB, 5/5 exact; CoreDNS fix in place — see risk register

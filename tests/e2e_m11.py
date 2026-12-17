@@ -32,6 +32,8 @@ NOT collected by pytest (filename is ``e2e_*``, not ``test_*``). Run manually::
 Exit code 0 = every scenario PASSED; non-zero = at least one FAILED.
 """
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -341,6 +343,41 @@ def _run_expect(config, label, extra, expect_pass):
     print("  -> %s: rc=%d want=%s result [%s]"
           % (label, rc, "pass" if expect_pass else "fail", "pass" if ok else "fail"))
     return 0 if ok else 1
+
+
+def _run_capture(config, extra, target_wh):
+    """Run one tool invocation and capture its stdout+stderr — the counterpart of
+    the Java scripts' ``run.sh … > temp1.out 2>&1``. Lets a scenario assert on the
+    SQL the tool *emits* (e.g. the partition-clean ``add_partition`` /
+    ``drop_partition`` / ``delete`` / ``truncate partition`` statements demo_3
+    greps for). Returns ``(rc, captured_text)``."""
+    argv = ["--config", config] + extra + [
+        "--source-warehouse", "self_test_source",
+        "--target-warehouse", target_wh,
+    ]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = run_tool(argv)
+    text = buf.getvalue()
+    print(text, end="")                 # still surface the log to the real console
+    return rc, text
+
+
+def _check_message(out, expect=(), unexpect=()):
+    """Port of demo_3's ``check_message``: every ``expect`` substring must appear in
+    the captured output and every ``unexpect`` substring must be absent. Returns 0
+    on match, else 1 (and prints which assertion failed)."""
+    for e in expect:
+        if e not in out:
+            print("  -> expect message MISSING [%s]: result [fail]" % e)
+            return 1
+    for u in unexpect:
+        if u in out:
+            print("  -> unexpected message FOUND [%s]: result [fail]" % u)
+            return 1
+    print("  -> message check (%d expect / %d unexpect): result [pass]"
+          % (len(expect), len(unexpect)))
+    return 0
 
 
 # --------------------------------------------------------------------------- #
@@ -1002,7 +1039,230 @@ def scenario_data_dirty_2(config):
     return assert_target_count(t, 13)
 
 
-_C3 = ["data_boundary", "data_dirty", "data_dirty_2"]
+# --------------------------------------------------------------------------- #
+# M11c-3c — partition clean-behavior (demo_3) + relative/symlinked config path.  #
+# demo_3 asserts the SQL the data job EMITS to clear a destination partition      #
+# before reload, across four source-table shapes (partitioned on month / year /  #
+# date, and non-partitioned) × the two --behavior-option-* flags, plus six        #
+# stat-column-value format-validation negatives. Target schema = csapXXX          #
+# (mechanism-A collapse, warehouse self_test_target_schema_name); source tables   #
+# come from csapdws.statis_m_y_d_nopart.table.sql (already in CLEAN_FILES, 4 rows  #
+# each). add_partition/drop_partition UDFs verified live on db1test_synxdb.        #
+# --------------------------------------------------------------------------- #
+_WH_SCHEMA = "self_test_target_schema_name"       # schema-name=csapXXX
+
+
+def _d3_neg(config, table, stat, value):
+    """One demo_3 negative check: a malformed stat-column-value must FAIL with the
+    format-validation error (not merely any non-zero)."""
+    rc, out = _run_capture(config, ["--job-type", "data", "--include-table", table,
+                                    "--stat-column", stat, "--stat-column-value", value], _WH_SCHEMA)
+    msg = "invalid stat-column-value, parameter [%s], value [%s]" % (stat, value)
+    ok = (rc != 0) and (msg in out)
+    print("  -> neg %s=%s: rc=%d, format-error=%s: result [%s]"
+          % (stat, value, rc, msg in out, "pass" if ok else "fail"))
+    return 0 if ok else 1
+
+
+def _d3_data(config, table, extra, tgt, want_count=4):
+    """A demo_3 data load that must PASS; then assert the target row count unless
+    ``want_count`` is None (used while seeding partitions one value at a time — the
+    total only reaches 4 after every value is loaded, so the count is asserted once
+    after the seed loop, exactly as the Java script does)."""
+    rc, _ = _run_capture(config, ["--job-type", "data", "--include-table", table] + extra, _WH_SCHEMA)
+    if rc != 0:
+        print("  -> data %s %s: rc=%d: result [fail]" % (table, extra, rc))
+        return 1
+    if want_count is None:
+        print("  -> data %s %s: rc=0: result [pass]" % (table, extra))
+        return 0
+    return assert_target_count(tgt, want_count)
+
+
+def _d3_clean(config, table, tgt, flags, expect, unexpect):
+    """A demo_3 clean-behavior check on statis_date 20230922: the load passes, the
+    emitted partition-clean SQL matches expect/unexpect, and the target holds 4 rows."""
+    base = ["--job-type", "data", "--include-table", table,
+            "--stat-column", "statis_date", "--stat-column-value", "20230922"]
+    rc, out = _run_capture(config, base + flags, _WH_SCHEMA)
+    if rc != 0:
+        print("  -> clean %s %s: rc=%d: result [fail]" % (table, flags, rc))
+        return 1
+    if _check_message(out, expect, unexpect) != 0:
+        return 1
+    return assert_target_count(tgt, 4)
+
+
+# The three --behavior-option flag combos demo_3 drives, in order.
+_D3_DEFAULT = []
+_D3_TRUNC = ["--behavior-option-data-migration-clean-with-trunc-partition", "true"]
+_D3_CHILD = ["--behavior-option-data-migration-clean-with-trunc-partition", "true",
+             "--behavior-option-use-child-partition-table-name", "true"]
+
+
+def scenario_demo_3(config):
+    """Port of test_demo_model_data_compare_3.sh — the partition clean-behavior
+    matrix. Verifies, by asserting the SQL the data job emits, how it clears a
+    destination partition before reloading when the migration stat-column is or
+    is not the table's partition column, under the two --behavior-option flags.
+
+    Baselines captured live on SynxDB4 4.5.5-rc.4 (not pre-assumed). All four
+    target tables settle at 4 rows throughout (clean-before-load is idempotent)."""
+    S = "csapdws."
+    D = "csapXXX."
+
+    # ---- Section A: six stat-column-value format-validation negatives ----
+    print("  -- negative stat-column-value checks --")
+    tm = S + "t_year_month_day_part_m"
+    for stat, val in [("statis_date", "202309"), ("statis_date", "2023"),
+                      ("statis_month", "20230922"), ("statis_month", "2023"),
+                      ("statis_year", "20230922"), ("statis_year", "202309")]:
+        if _d3_neg(config, tm, stat, val) != 0:
+            return 1
+
+    # ---- Section B: month-partitioned table, migrate on statis_date ----
+    print("  -- t_year_month_day_part_m (partition=statis_month) --")
+    t, tgt = "t_year_month_day_part_m", D + "t_year_month_day_part_m"
+    if _d3_model(config, S + t) != 0:
+        return 1
+    for mv in ("202309", "202310", "202410"):
+        if _d3_data(config, S + t, ["--stat-column", "statis_month", "--stat-column-value", mv],
+                    tgt, want_count=None) != 0:
+            return 1
+    if assert_target_count(tgt, 4) != 0:
+        return 1
+    add_m = "select add_partition('%st_year_month_day_part_m', '202309')" % D
+    del_m = ("delete from %st_year_month_day_part_m  where ( statis_date = '20230922' ) "
+             "and ( statis_month = '202309' )" % D)
+    del_m_child = ("delete from %st_year_month_day_part_m_1_prt_p_202309  where "
+                   "( statis_date = '20230922' ) and ( statis_month = '202309' )" % D)
+    if _d3_clean(config, S + t, tgt, _D3_DEFAULT, [add_m, del_m], ["drop_partition"]) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_TRUNC, [add_m, del_m],
+                 ["drop_partition", "truncate partition"]) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_CHILD, [add_m, del_m_child],
+                 ["drop_partition", "truncate partition"]) != 0:
+        return 1
+
+    # ---- Section C: year-partitioned table, migrate on statis_date ----
+    print("  -- t_year_month_day_part_y (partition=statis_year) --")
+    t, tgt = "t_year_month_day_part_y", D + "t_year_month_day_part_y"
+    if _d3_model(config, S + t) != 0:
+        return 1
+    for yv in ("2023", "2024"):
+        if _d3_data(config, S + t, ["--stat-column", "statis_year", "--stat-column-value", yv],
+                    tgt, want_count=None) != 0:
+            return 1
+    if assert_target_count(tgt, 4) != 0:
+        return 1
+    add_y = "select add_partition('%st_year_month_day_part_y', '2023')" % D
+    del_y = ("delete from %st_year_month_day_part_y  where ( statis_date = '20230922' ) "
+             "and ( statis_year = '2023' )" % D)
+    del_y_child = ("delete from %st_year_month_day_part_y_1_prt_p_2023  where "
+                   "( statis_date = '20230922' ) and ( statis_year = '2023' )" % D)
+    if _d3_clean(config, S + t, tgt, _D3_DEFAULT, [add_y, del_y], ["drop_partition"]) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_TRUNC, [add_y, del_y],
+                 ["drop_partition", "truncate partition"]) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_CHILD, [add_y, del_y_child],
+                 ["drop_partition", "truncate partition"]) != 0:
+        return 1
+
+    # ---- Section D: date-partitioned table (partition col == stat col) ----
+    print("  -- t_year_month_day_part_d (partition=statis_date) --")
+    t, tgt = "t_year_month_day_part_d", D + "t_year_month_day_part_d"
+    if _d3_model(config, S + t) != 0:
+        return 1
+    if _d3_data(config, S + t, ["--stat-column", "statis_date",
+                                "--stat-column-value", "20230922,20230923,20231022,20241022"], tgt) != 0:
+        return 1
+    add_d = "select add_partition('%st_year_month_day_part_d', '20230922')" % D
+    drop_d = "select drop_partition('%st_year_month_day_part_d', '20230922')" % D
+    child_d = "from %st_year_month_day_part_d_1_prt_p_20230922" % D
+    # partition col IS the stat col -> drop the whole partition (no add/delete)
+    if _d3_clean(config, S + t, tgt, _D3_DEFAULT, [drop_d], ["add_partition", "delete"]) != 0:
+        return 1
+    # trunc -> add_partition + truncate partition (no drop, no delete)
+    if _d3_clean(config, S + t, tgt, _D3_TRUNC, [add_d, "truncate partition"],
+                 ["drop_partition", "delete"]) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_CHILD, [add_d, "truncate partition", child_d],
+                 ["drop_partition", "delete"]) != 0:
+        return 1
+
+    # ---- Section E: non-partitioned table -> plain delete ----
+    print("  -- t_year_month_day_nopart (no partition) --")
+    t, tgt = "t_year_month_day_nopart", D + "t_year_month_day_nopart"
+    if _d3_model(config, S + t) != 0:
+        return 1
+    if _d3_data(config, S + t, [], tgt) != 0:                      # migrate all (no stat column)
+        return 1
+    del_np = "delete from %st_year_month_day_nopart  where ( statis_date = '20230922' )" % D
+    no_part = ["drop_partition", "add_partition", "truncate partition"]
+    if _d3_clean(config, S + t, tgt, _D3_DEFAULT, [del_np], no_part) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_TRUNC, [del_np], no_part) != 0:
+        return 1
+    if _d3_clean(config, S + t, tgt, _D3_CHILD, [del_np],
+                 no_part + ["t_year_month_day_nopart_1_prt_p"]) != 0:
+        return 1
+    return 0
+
+
+def _d3_model(config, table):
+    rc, _ = _run_capture(config, ["--job-type", "model", "--include-table", table,
+                                  "--create-schema-if-not-exist", "true",
+                                  "--drop-before-create", "true"], _WH_SCHEMA)
+    print("  -> model %s: rc=%d: result [%s]" % (table, rc, "pass" if rc == 0 else "fail"))
+    return rc
+
+
+def scenario_data_dirty_relpath(config):
+    """Port of test_data_dirty_new_same_content_but_diff_run_config_path.sh. The
+    Java script symlinks ``run.sh`` + the config into the CWD and re-runs the 0x01
+    dirty pipeline through the relative paths — a shell-wrapper concern that our
+    in-process driver (no run.sh) does not have. The portable intent is that the
+    tool loads a config given by a **relative, symlinked** path; we assert exactly
+    that by symlinking the generated config dir's files into a scratch CWD and
+    driving a dirty 0x01 subset (default load must FAIL, x02 must PASS) with
+    ``--config ./v2h-current.json``. The tool resolves the companion files
+    (v2h.json, columns_list) against the given config path's own directory, i.e.
+    the CWD here, so every config file is symlinked alongside — mirroring the Java
+    script running wholly through a relative, symlinked config path."""
+    t = _T_DIRTY
+    cfg_dir = os.path.dirname(config)                 # real config directory
+    rel_name = os.path.basename(config)               # v2h-current.json
+    link_dir = os.path.join(_WORK, "relpath")
+    if os.path.isdir(link_dir):
+        shutil.rmtree(link_dir)
+    os.makedirs(link_dir)
+    for fn in os.listdir(cfg_dir):                     # symlink config + its companions
+        os.symlink(os.path.join(cfg_dir, fn), os.path.join(link_dir, fn))
+    prev = os.getcwd()
+    os.chdir(link_dir)
+    try:
+        rel_cfg = "./" + rel_name
+        steps = [
+            ("model (relative symlinked config)",
+             ["--job-type", "model", "--create-schema-if-not-exist", "true",
+              "--drop-before-create", "true", "--include-table", t], True),
+            ("data default (0x01 == delimiter -> must FAIL)",
+             ["--job-type", "data", "--include-table", t], False),
+            ("data x02 (-> PASS)",
+             ["--job-type", "data", "--include-table", t, "--column-value-separator", "x02"], True),
+            ("compare x02", ["--job-type", "compare", "--include-table", t], True),
+        ]
+        for label, extra, expect in steps:
+            if _run_expect(rel_cfg, label, extra, expect) != 0:
+                return 1
+    finally:
+        os.chdir(prev)
+    return assert_target_count(t, 6)
+
+
+_C3 = ["data_boundary", "data_dirty", "data_dirty_2", "demo_3", "data_dirty_relpath"]
 
 
 def scenario_c3(config):
@@ -1058,6 +1318,8 @@ SCENARIOS = {
     "data_boundary": scenario_data_boundary,
     "data_dirty": scenario_data_dirty,
     "data_dirty_2": scenario_data_dirty_2,
+    "demo_3": scenario_demo_3,
+    "data_dirty_relpath": scenario_data_dirty_relpath,
     "c3": scenario_c3,
 }
 
