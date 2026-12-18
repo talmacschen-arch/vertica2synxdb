@@ -37,6 +37,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -215,14 +216,31 @@ def build_config():
     cfg["folder-subdir"] = ""
     cfg["schema-table-name-map-config-file"] = ""
 
+    _src_conn_fields = {
+        "source-host": _env("V2S_SRC_HOST", required=True),
+        "source-port": _env("V2S_SRC_PORT", "5433"),
+        "source-user": _env("V2S_SRC_USER", "dbadmin"),
+        "source-pwd": "",                                   # injected in-process
+        "source-db": _env("V2S_SRC_DB", required=True),
+    }
     cfg["source-warehouse-map"] = {
-        "self_test_source": {
-            "source-host": _env("V2S_SRC_HOST", required=True),
-            "source-port": _env("V2S_SRC_PORT", "5433"),
-            "source-user": _env("V2S_SRC_USER", "dbadmin"),
-            "source-pwd": "",                                   # injected in-process
-            "source-db": _env("V2S_SRC_DB", required=True),
-        }
+        "self_test_source": dict(_src_conn_fields),
+        # M11d — the HDFS data way configured in the config file (not on the command
+        # line). The Java test_data_split_hdfs.sh "not command line, in config file"
+        # step drives the hdfs way through a warehouse that carries the hdfs-* fields;
+        # mirror it with the live cluster (see _hdfs_* helpers). The datalake_fdw
+        # read-in fields (rpc port, auth, read-user) are JobContext defaults already
+        # correct for this env (live_smoke_m7c_hdfs.py), so only these are needed.
+        "self_test_source_with_hdfs": dict(_src_conn_fields, **{
+            "data-migration-way": "hdfs",
+            "hdfs-cluster-name": _hdfs_cluster_label(),
+            "hdfs-host": _hdfs_host(),
+            "hdfs-port": _hdfs_webhdfs_port(),
+            "hdfs-folder-root": _hdfs_folder_root(),
+            "hdfs-folder-root-cluster-name": _hdfs_export_cluster(),
+            "hdfs-tabledata-clean-action": "print",
+            "hdfs-tabledata-clean-user": _hdfs_clean_user(),
+        }),
     }
     # Shared target connection fields; the three warehouses below differ ONLY in
     # their schema-map knobs (all point at the same live db).
@@ -255,6 +273,76 @@ def build_config():
     with open(out, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
     return out
+
+
+# --------------------------------------------------------------------------- #
+# HDFS way (M11d) env + helpers                                               #
+# --------------------------------------------------------------------------- #
+# The Java e2e hard-codes its HDFS cluster (192.168.192.233 / i-vubvtjyc, webhdfs
+# port 50070, folder-root /tmp/hashdata). Nothing about the environment is
+# hard-coded here (public repo): the live cluster comes from V2S_HDFS_* with the
+# proven M7c round-trip defaults (10.14.3.201, webhdfs 9870 — see
+# live_smoke_m7c_hdfs.py / PORTING_PLAN risk §5). The datalake_fdw read-in fields
+# (rpc 9000, auth=simple, read-user=source user) are JobContext defaults already
+# correct for this env, so the whole HDFS way is driven through CLI flags alone.
+def _hdfs_host():
+    return _env("V2S_HDFS_HOST", "10.14.3.201")
+
+
+def _hdfs_webhdfs_port():
+    return _env("V2S_HDFS_WEBHDFS_PORT", "9870")
+
+
+def _hdfs_folder_root():
+    return _env("V2S_HDFS_FOLDER_ROOT", "/test/v2s_e2e")
+
+
+def _hdfs_clean_user():
+    return _env("V2S_HDFS_CLEAN_USER", "dbadmin")
+
+
+def _hdfs_cluster_label():
+    # The logical --hdfs-cluster-name tag (Java used "paa_cluster"); carried through
+    # the run but not resolved to a host on this env.
+    return _env("V2S_HDFS_CLUSTER_NAME", "paa_cluster")
+
+
+def _hdfs_export_cluster():
+    """EXPORT URL cluster = host:webhdfs-http-port. REQUIRED on this env and passed
+    on every HDFS step: the Java scripts left ``--hdfs-folder-root-cluster-name``
+    empty and relied on Vertica's configured default namenode (``hdfs:///...``),
+    which this CE source does not have (empty -> Curl "Couldn't resolve host")."""
+    return _env("V2S_HDFS_EXPORT_CLUSTER", "%s:%s" % (_hdfs_host(), _hdfs_webhdfs_port()))
+
+
+def _clean_hdfs():
+    """Port of the Java ``clean_hdfs_testdata``: a recursive WebHDFS DELETE of the
+    folder-root so a re-EXPORT to an existing split dir does not fail 'directory
+    exists' (EXPORT TO PARQUET creates, it never overwrites). A missing path (404)
+    is benign and ignored — same as the Java curl that ran unconditionally."""
+    root = _hdfs_folder_root().lstrip("/")
+    url = ("http://%s:%s/webhdfs/v1/%s?op=DELETE&recursive=true&user.name=%s"
+           % (_hdfs_host(), _hdfs_webhdfs_port(), root, _hdfs_clean_user()))
+    try:
+        r = subprocess.run(["curl", "-s", "-S", "-X", "DELETE", url],
+                           capture_output=True, text=True, timeout=30)
+        msg = (r.stdout or r.stderr or "").strip().replace("\n", " ")
+        print("  (clean hdfs /%s -> %s)" % (root, msg[:140]))
+    except Exception as e:
+        print("  (clean hdfs /%s warn: %s)" % (root, e))
+
+
+def _hdfs_opts(clean_action):
+    """The command-line HDFS flags for one data step (Java ``hdfs_options`` /
+    ``hdfs_options_delete``), with the EXPORT cluster forced explicit for this env."""
+    return ["--data-migration-way", "hdfs",
+            "--hdfs-cluster-name", _hdfs_cluster_label(),
+            "--hdfs-host", _hdfs_host(),
+            "--hdfs-port", _hdfs_webhdfs_port(),
+            "--hdfs-folder-root", _hdfs_folder_root(),
+            "--hdfs-folder-root-cluster-name", _hdfs_export_cluster(),
+            "--hdfs-tabledata-clean-action", clean_action,
+            "--hdfs-tabledata-clean-user", _hdfs_clean_user()]
 
 
 # --------------------------------------------------------------------------- #
@@ -1276,6 +1364,111 @@ def scenario_c3(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# M11d — HDFS data way                                                        #
+# --------------------------------------------------------------------------- #
+def _hdfs_data_compare(config, value, data_extra, source_wh="self_test_source", clean=True):
+    """One HDFS-way data + compare pair on csapdws.t_datasplit at ``value``. The
+    Java scripts clean HDFS (clean_hdfs_testdata) before each step, so do that
+    first unless told otherwise (the second clean-action=execute run deliberately
+    does not — the tool's own execute already removed the split dir). compare reads
+    source stats over a normal connection (way-agnostic) via the same warehouse.
+    Returns 0 only if both the data and the compare step pass."""
+    if clean:
+        _clean_hdfs()
+    rc = run_tool(["--config", config, "--job-type", "data", "--include-table", _T_SPLIT,
+                   "--stat-column", "statis_date", "--stat-column-value", value,
+                   "--source-warehouse", source_wh,
+                   "--target-warehouse", "self_test_target", *data_extra])
+    if rc != 0:
+        return rc
+    return run_tool(["--config", config, "--job-type", "compare", "--include-table", _T_SPLIT,
+                     "--stat-column", "statis_date", "--stat-column-value", value,
+                     "--source-warehouse", source_wh,
+                     "--target-warehouse", "self_test_target"])
+
+
+def scenario_data_split_hdfs(config):
+    """Port of test_data_split_hdfs.sh on csapdws.t_datasplit — the HDFS data way
+    end to end (Vertica EXPORT TO PARQUET over webhdfs -> datalake_fdw read-in),
+    then data-split over HDFS, the in-config-file HDFS warehouse, and the
+    clean-action=execute (delete HDFS data) path run twice for idempotency. Every
+    step must pass; HDFS is cleaned (recursive WebHDFS DELETE) before each step,
+    exactly as the Java clean_hdfs_testdata did.
+
+    Env divergence (faithful, not a port bug): the Java EXPORT URL cluster was
+    empty (Vertica's configured default namenode); this CE source has none, so
+    every HDFS step passes an explicit --hdfs-folder-root-cluster-name host:9870."""
+    exp = os.path.join(_SCRIPTS, "data_split_col_exp.txt")   # minute(to_timestamp(c2,...))
+    col = os.path.join(_SCRIPTS, "data_split_col.txt")       # c3\nc4 (multi-line split cols)
+
+    # model: schema + empty target table, drop-before-create
+    _clean_hdfs()
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", _T_SPLIT, "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+
+    steps = [
+        # label, value, data_extra, source_wh, clean-before
+        ("baseline gpfdist",          "20231122",          [], "self_test_source", False),
+        ("hdfs basic",                "20231122",          _hdfs_opts("print"), "self_test_source", True),
+        ("hdfs split expr-file",      "20231122",          _hdfs_opts("print") + ["--data-split-column-expression-file", exp], "self_test_source", True),
+        ("hdfs split col-file",       "20231122",          _hdfs_opts("print") + ["--data-split-column-expression-file", col], "self_test_source", True),
+        ("hdfs split c3,c4 range",    "20231122-20231123", _hdfs_opts("print") + ["--data-split-column", "c3,c4"], "self_test_source", True),
+        ("hdfs split c3",             "20231122",          _hdfs_opts("print") + ["--data-split-column", "c3"], "self_test_source", True),
+        ("hdfs via config warehouse", "20231122",          [], "self_test_source_with_hdfs", True),
+        ("hdfs clean-action execute", "20231122",          _hdfs_opts("execute"), "self_test_source", True),
+        # re-run execute without an external clean: the tool's own execute already
+        # removed the split dir (Java leaves clean_hdfs_testdata commented out here).
+        ("hdfs execute re-run",       "20231122",          _hdfs_opts("execute"), "self_test_source", False),
+    ]
+    for label, value, data_extra, src_wh, clean in steps:
+        print("\n---- data_split_hdfs step [%s] @%s ----" % (label, value))
+        rc = _hdfs_data_compare(config, value, data_extra, source_wh=src_wh, clean=clean)
+        if rc != 0:
+            print("  -> %s: result [fail] (rc=%d)" % (label, rc))
+            return rc
+        print("  -> %s: result [pass]" % label)
+    return 0
+
+
+def scenario_data_split_hdfs_2(config):
+    """Port of test_data_split_hdfs_2.sh — in the Java asset everything after the
+    first HDFS step is dead code (``exit 0``), so the live portion is: model ->
+    baseline data+compare -> one HDFS data+compare that sets
+    --hdfs-folder-root-cluster-name. Java passed the DSN cluster alias ``mycluster``;
+    this env has no such alias, so we pass the real EXPORT cluster host:9870 (the
+    same override path). Asserts the folder-root-cluster-name override round-trips."""
+    _clean_hdfs()
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", _T_SPLIT, "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+    rc = _hdfs_data_compare(config, "20231122", [], clean=False)    # baseline gpfdist
+    if rc != 0:
+        return rc
+    return _hdfs_data_compare(config, "20231122", _hdfs_opts("print"))
+
+
+_D = ["data_split_hdfs", "data_split_hdfs_2"]
+
+
+def scenario_d(config):
+    """Run the whole M11d group landed so far; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _D:
+        print("\n---- d sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -1321,6 +1514,9 @@ SCENARIOS = {
     "demo_3": scenario_demo_3,
     "data_dirty_relpath": scenario_data_dirty_relpath,
     "c3": scenario_c3,
+    "data_split_hdfs": scenario_data_split_hdfs,
+    "data_split_hdfs_2": scenario_data_split_hdfs_2,
+    "d": scenario_d,
 }
 
 
