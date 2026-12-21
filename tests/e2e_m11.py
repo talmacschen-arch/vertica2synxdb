@@ -1561,6 +1561,139 @@ def scenario_d(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# M11e — negative / destructive-safety paths                                  #
+# --------------------------------------------------------------------------- #
+# Target tables land in the SOURCE schema here (self_test_target is pass-through,
+# M11c-1), so the catalog/count assertions use csapdws — where the Java script used
+# csapXXX only because its self_test_target mapped there. The negative intent is
+# schema-agnostic.
+_T_PK = "csapdws.t_pk"
+
+
+def scenario_negative(config):
+    """Port of test_negative_scenario.sh — destructive-safety negative paths, in
+    three live blocks (A/B/C). The headline guarantee: a MIS-issued job (wrong
+    stat-column, bad distribution column, nonexistent table/period, missing args)
+    must FAIL CLEANLY and never destroy or silently alter target data.
+
+    The Java script's fourth block (D — python-conversion negatives: an existing vs
+    a nonexistent ``--include-python``) is OFFLINE conversion, and its correctness is
+    the domain of the python corpus; it is covered as offline pytest cases (M11e-3,
+    where ApplicationPythonMigrationJob is driven directly so the folder-root path
+    re-rooting is handled), not here in the live e2e.
+
+    Faithful-port notes:
+      * Target schema is csapdws (pass-through), not the Java csapXXX.
+      * The Java ``\\d``-diff / ``count``-diff vs committed ``.expect`` files are
+        replaced by direct catalog assertions (to_regclass / count) — same intent,
+        no Enterprise-``\\d``-format or host hard-coding (c-2b / demo_3 precedent).
+      * Many Java cases run with NO exit-code check — correctness is proven by the
+        catalog/count state AFTER, not by the tool's rc. That semantics is preserved:
+        such steps run with rc ignored and the block's assertion is the catalog check.
+      * Setup steps are strict (must pass, else the block is meaningless -> return).
+        The negative cases accumulate into ``bad`` so one run reports every failure."""
+    T = _T_SPLIT            # csapdws.t_datasplit
+    bad = 0
+
+    def expect(label, extra, want_pass):
+        return _run_expect(config, label, extra, want_pass)
+
+    def run_ignore(label, jobtype, extra):
+        print("\n-- %s (rc ignored; verified by catalog/count) --" % label)
+        run_tool(["--config", config, "--job-type", jobtype, "--create-schema-if-not-exist", "true",
+                  *extra, "--source-warehouse", "self_test_source",
+                  "--target-warehouse", "self_test_target"])
+
+    # ===== Block A: wrong stat-column must NOT delete data (t_datasplit) ===== #
+    print("\n======== negative Block A: wrong stat-column must not delete data ========")
+    if _model(config, T, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    da = ["--job-type", "data", "--include-table", T, "--stat-column", "statis_date"]
+    ca = ["--job-type", "compare", "--include-table", T, "--stat-column", "statis_date"]
+    if expect("A setup data @20231122,20231123", da + ["--stat-column-value", "20231122,20231123"], True):
+        return 1
+    if expect("A setup compare @20231122,20231123", ca + ["--stat-column-value", "20231122,20231123"], True):
+        return 1
+    # drop just the 20231123 rows on the (pass-through) target, then prove the tool
+    # neither wipes 20231122 (A1 must fail WITHOUT deleting) nor hides the 20231123 gap.
+    # statis_date is varchar on the target (compare emits where statis_date='…'), so
+    # the value must be quoted — a bare integer errors on PG14 (SynxDB4) strict typing,
+    # where the Java HashData env auto-cast it.
+    _dst_exec("delete from %s where statis_date='20231123'" % T)
+    bad |= expect("A1 data bad-stat-col (expect FAIL, must not delete)",
+                  ["--job-type", "data", "--include-table", T,
+                   "--stat-column", "statis_date_xxx", "--stat-column-value", "20231122"], False)
+    bad |= expect("A2 compare @20231122 (expect PASS: data intact)",
+                  ca + ["--stat-column-value", "20231122"], True)
+    bad |= expect("A3 compare @20231123 (expect FAIL: rows deleted on target)",
+                  ca + ["--stat-column-value", "20231123"], False)
+    bad |= expect("A4 compare bad-stat-col (expect FAIL)",
+                  ["--job-type", "compare", "--include-table", T,
+                   "--stat-column", "statis_date_xxx", "--stat-column-value", "20231122"], False)
+
+    # ===== Block B: model negative must NOT re-create dropped tables ===== #
+    print("\n======== negative Block B: model negative must not re-create dropped tables ========")
+    if _model(config, _T_PK, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    if _model(config, T, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    _dst_exec("drop table %s" % _T_PK)
+    _dst_exec("drop table %s" % T)
+    run_ignore("B1 model existing table + bad dist-col", "model",
+               ["--drop-before-create", "true", "--include-table", _T_PK, "--table-distribution-column", "abcdefg"])
+    run_ignore("B2 model other table + bad dist-col", "model",
+               ["--drop-before-create", "true", "--include-table", "csapdws.t_boundrary_data", "--table-distribution-column", "abcdefg"])
+    run_ignore("B3 model nonexistent table + bad dist-col", "model",
+               ["--drop-before-create", "true", "--include-table", "csapdws.t_not_exist_xxx", "--table-distribution-column", "abcdefg"])
+    run_ignore("B4 model nonexistent table", "model",
+               ["--drop-before-create", "true", "--include-table", "csapdws.t_not_exist_xxx"])
+    run_ignore("B5 model with no --include-table", "model", ["--drop-before-create", "true"])
+    bad |= assert_target_exists(_T_PK, want=False)
+    bad |= assert_target_exists(T, want=False)
+
+    # ===== Block C: data negative must NOT reload emptied tables ===== #
+    print("\n======== negative Block C: data negative must not reload emptied tables ========")
+    if _model(config, "%s,%s" % (_T_PK, T), "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    if expect("C setup data t_datasplit @20231122", da + ["--stat-column-value", "20231122"], True):
+        return 1
+    if expect("C setup data t_pk", ["--job-type", "data", "--include-table", _T_PK], True):
+        return 1
+    if expect("C setup compare t_datasplit @20231122", ca + ["--stat-column-value", "20231122"], True):
+        return 1
+    if expect("C setup compare t_pk", ["--job-type", "compare", "--include-table", _T_PK], True):
+        return 1
+    _dst_exec("delete from %s" % _T_PK)
+    _dst_exec("delete from %s" % T)
+    run_ignore("C1 data nonexistent period @20230101", "data",
+               ["--include-table", T, "--stat-column", "statis_date", "--stat-column-value", "20230101"])
+    run_ignore("C2 data bad stat-col", "data",
+               ["--include-table", T, "--stat-column", "statis_date_not_exist", "--stat-column-value", "20231122"])
+    run_ignore("C3 data nonexistent table", "data", ["--include-table", "csapdws.t_not_exist_xxx"])
+    run_ignore("C4 data with no args", "data", [])
+    bad |= assert_target_count(_T_PK, 0)
+    bad |= assert_target_count(T, 0)
+
+    print("\n======== negative overall (blocks A/B/C): result [%s] ========"
+          % ("pass" if bad == 0 else "fail"))
+    return bad
+
+
+_E = ["negative"]
+
+
+def scenario_e(config):
+    """Run the whole M11e group landed so far; fail if any sub-scenario fails."""
+    bad = 0
+    for name in _E:
+        print("\n---- e sub-scenario [%s] ----" % name)
+        if SCENARIOS[name](config) != 0:
+            print("  ==> [%s] FAIL" % name)
+            bad = 1
+    return bad
+
+
 _C1 = ["pipeline", "pipeline_orientation", "pipeline_vsql", "multiple_period",
        "multi_table", "dup_dist_col", "pk_uk", "diff_target_table_name"]
 
@@ -1611,6 +1744,8 @@ SCENARIOS = {
     "big_dataset": scenario_big_dataset,
     "hd_has_more_cols_hdfs": scenario_hd_has_more_cols_hdfs,
     "d": scenario_d,
+    "negative": scenario_negative,
+    "e": scenario_e,
 }
 
 
