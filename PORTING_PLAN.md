@@ -54,8 +54,12 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | ✅ DONE | 2026-12-21 | — |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-a | `test_data_split_hdfs.sh` + `_2` — HDFS data way + data-split over HDFS + clean-action execute, live-green | ✅ DONE | 2026-12-18 | PR #33 |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-b | `test_data_migration_way_big_dataset.sh` — big_dataset over 4 migration ways + perf_test1 COPY loader, live-green | ✅ DONE | 2026-12-21 | PR #34 |
-| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-c | `hd_has_more_cols` HDFS tail — HDFS way into a widened target (basic + data-split c3), live-green | ✅ DONE | 2026-12-21 | this PR |
-| &nbsp;&nbsp;↳ M11e | python job ×4 + 2 python demos + negative + offline-mode + schema-MAP mechanism B (per-table CSV) | 🔵 planned | — | — |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-c | `hd_has_more_cols` HDFS tail — HDFS way into a widened target (basic + data-split c3), live-green | ✅ DONE | 2026-12-21 | PR #35 |
+| &nbsp;&nbsp;↳ M11e | python/offline/mechanism-B all already covered by existing corpora; only negative + demos remain (see M11e prose) | 🟡 in progress | — | — |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-1 | `test_negative_scenario.sh` blocks A/B/C — destructive-safety (wrong stat-col / model / data negatives), catalog-asserted, live-green | ✅ DONE | 2026-12-21 | this PR |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-2 | the two python demos — collate"C" on/off + model-side partition-column (dedup vs demo_3 / corpus) | 🔵 planned | — | — |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-3 | offline python negatives (`test_negative_scenario.sh` block D: `--include-python` existing/nonexistent) + corpus gap-fill (directory-mode) | 🔵 planned | — | — |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-4x | `test_demo_..._python_2_4x.sh` — Enterprise 4X disaggregated variant | ⛔ N/A | 2026-12-21 | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
 milestone that touches a live DB (M4+) is not "done" on green unit tests alone —
@@ -927,14 +931,74 @@ c2b head so the c2b group stays HDFS-free. Live-green (widen → 7 cols; hdfs ba
 hdfs split c3 data+compare PASS); full `d` group (4 scenarios) PASS; default suite
 **306 passed / 12 skipped**. **With this, M11d is complete.**
 
-**M11e — python job + negative + offline + wrap-up.** Includes schema-MAP
-**mechanism B** (the per-table CSV map, `do-schema-map-in-script`, which rewrites
-`schema.table` refs **only inside the python job's** migrated scripts). Scripts:
-- `test-pythons.sh`, `test-pythons-manual-work.sh`, `test-pythons-quick-dev-verify.sh`, `test-pythons-tablename.sh` — the 4 `python` job-type scenarios
-- `test_demo_model_data_compare_python.sh`, `test_demo_model_data_compare_python_2.sh` — python-script model/data/compare demos
-- `test_demo_model_data_compare_python_2_4x.sh` — **the `_4x` Enterprise (4X disaggregated) variant; likely N/A for our MPP target. Confirm at M11e against the script — do not assume either way.**
-- `test_negative_scenario.sh` — negative / conversion-error paths
-- `test-offline-mode.sh` — offline mode (the code was ported in M7c; the e2e script has not been run yet)
+**M11e — python job + negative + offline + wrap-up.** *(Scope reassessed
+2026-12-21 — most of the original list turned out to be ALREADY covered; see below.
+Confirmed by reading the Java scripts + cross-checking the repo's existing offline
+corpora.)*
+
+**Already covered — do NOT re-port (verified byte-exact in the existing offline
+corpora):**
+- `test-offline-mode.sh` (7 DDL-conversion variants: default / `--table-distribution-column`
+  / `--table-partition-column` / `no_partition_column` / `DISTRIBUTED_REPLICATED` /
+  `DISTRIBUTED_RANDOMLY` / no-schema-map) → **`tests/test_offline_model_corpus.py`**
+  parametrizes all 7, byte-exact, runs by DEFAULT. ✅
+- `test-pythons.sh` + `-manual-work` + `-quick-dev-verify` + `-tablename` (the 4
+  `python`-job conversion scripts) → **`tests/test_python_corpus.py`** (opt-in
+  `V2H_CORPUS=1`) parametrizes every conversion variant byte-exact: schema-map on/off,
+  with/without getConnection, 2DSN, nested sub/sub-sub dirs, `sp_*` (collate"C" +
+  partition), no-collate"C", `change-drop-partition`, the **`tablename`** subtype, and
+  the **manual-python** passthrough. ✅ (The two `python_script` fixture trees —
+  `fixtures/python_corpus/...` and `fixtures/java_e2e/...` — are **byte-identical**.)
+- **schema-MAP mechanism B** (`do-schema-map-in-script=true` + the 3694-row per-table
+  CSV `schema-table-name-map-config-file`) → already the corpus `self_test_target`
+  config; produces the committed `.expect` byte-exact. ✅ (An earlier plan draft listed
+  this as outstanding M11e work — that was a misread; it is done.)
+- The python conversion steps interleaved in the demo scripts (incl. the
+  `--behavior-option-python-conversion-change-drop-partition` variant) → same corpus. ✅
+
+**Genuinely remaining M11e work — split into PRs:**
+- **M11e-1 — `test_negative_scenario.sh` blocks A/B/C (DONE, 2026-12-21, this PR).**
+  Destructive-safety proofs, one `e2e_m11.py` scenario (`negative`, in the new `e`
+  group): **A** wrong stat-column must NOT delete data (expected-FAIL on the bad-stat-col
+  data step + compare asserting 20231122 survives and the hand-deleted 20231123 now
+  mismatches); **B** model negative paths (bad dist-col / nonexistent table / no
+  `--include-table`) must NOT re-create the dropped tables (`to_regclass` existence
+  asserts, replacing the Java `\d`-diff); **C** data negative paths (nonexistent period
+  / bad stat-col / no args) must NOT reload the emptied tables (count=0 asserts —
+  arch-neutral). KEY semantics preserved: the negative steps run with NO rc-check —
+  correctness is proven by the catalog/count state AFTER, not the exit code; setup steps
+  are strict. Target schema is csapdws (pass-through), not the Java csapXXX. One real
+  arch-difference fixed: `statis_date` is varchar on SynxDB4, so the target-side DELETE
+  must quote the value (`='20231123'`) — a bare integer errors on PG14 strict typing
+  where the Java HashData env auto-cast it. Live-green (A1 FAIL / A2 PASS / A3 FAIL /
+  A4 FAIL; B both tables absent; C both counts 0); offline suite 306 passed / 12 skipped.
+  Block **D** (python-conversion negatives — `--include-python` existing vs nonexistent)
+  is OFFLINE and moved to **M11e-3** (driving `ApplicationPythonMigrationJob` directly,
+  where the folder-root output re-rooting is handled — through `entry.run` an absolute
+  output path is re-rooted and produces nothing).
+- **M11e-2 — the two python demos (`test_demo_model_data_compare_python.sh` + `_2.sh`),
+  live.** After dedup this is thin: `#1`'s new live coverage = collate"C" on/off end to
+  end at model/data (`--do-add-collateC false` + the `self_test_target_no_collateC`
+  warehouse); `#2`'s new coverage = MODEL-side `--table-partition-column` specify +
+  `--behavior-option-table-create-ignore-specify-partition-column` (catalog-asserted).
+  `#2`'s DATA clean matrix (drop/trunc/child-partition + emitted-SQL) **overlaps the
+  already-ported `scenario_demo_3` (c-3c)** — port only the non-overlapping model-side
+  partition-column bits. Use catalog asserts for all `\d` diffs; do NOT replicate `#2`
+  step-9's stale-`$run_result_code` grep bug — assert `_1_prt_p_` via `_run_capture`.
+- **M11e-3 — offline python negatives + corpus gap-fill.** Offline pytest (drive
+  `ApplicationPythonMigrationJob` directly, as `test_python_corpus.py` does): (1) the
+  `test_negative_scenario.sh` **block D** negatives — `--include-python` on an existing
+  name produces only that file, on a nonexistent name produces nothing (graceful);
+  (2) corpus gap-fill — whole-DIRECTORY conversion (corpus only does per-file `--include`)
+  and the `--include-python` filter leaving the OTHER file unproduced. Low value but
+  cheap; gives 100% script parity for the python job.
+
+**N/A — not ported:** `test_demo_model_data_compare_python_2_4x.sh` — the `_4x`
+Enterprise (4X disaggregated) variant targets `self_test_target_4x`; our target is MPP
+(`v4x=False`) with no 4X warehouse equivalent, and it reuses `#2`'s `\d` expects which
+would not match a 4X layout. Skipped, consistent with the other Enterprise-only assets.
+(The stale hardcoded creds in `#2`/`#3` — `192.168.192.233` / `db1test_hashdata` — are
+never carried over; all connections are env-driven.)
 
 Already covered — listed only so they are not re-done: `test_data_split_2.sh` just
 adds `select-vsql` over `test_data_split.sh` (covered in c-1); `test_data_split_new.sh`
