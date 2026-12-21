@@ -57,7 +57,7 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-c | `hd_has_more_cols` HDFS tail — HDFS way into a widened target (basic + data-split c3), live-green | ✅ DONE | 2026-12-21 | PR #35 |
 | &nbsp;&nbsp;↳ M11e | python/offline/mechanism-B all already covered by existing corpora; only negative + demos remain (see M11e prose) | 🟡 in progress | — | — |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-1 | `test_negative_scenario.sh` blocks A/B/C — destructive-safety (wrong stat-col / model / data negatives), catalog-asserted, live-green | ✅ DONE | 2026-12-21 | this PR |
-| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-2 | the two python demos — collate"C" on/off + model-side partition-column (dedup vs demo_3 / corpus) | 🔵 planned | — | — |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-2 | the two python demos — collate"C" on/off + model-side partition-column specify/ignore, catalog-asserted, live-green | ✅ DONE | 2026-12-21 | this PR |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-3 | offline python negatives (`test_negative_scenario.sh` block D: `--include-python` existing/nonexistent) + corpus gap-fill (directory-mode) | 🔵 planned | — | — |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11e-4x | `test_demo_..._python_2_4x.sh` — Enterprise 4X disaggregated variant | ⛔ N/A | 2026-12-21 | — |
 
@@ -976,15 +976,25 @@ corpora):**
   is OFFLINE and moved to **M11e-3** (driving `ApplicationPythonMigrationJob` directly,
   where the folder-root output re-rooting is handled — through `entry.run` an absolute
   output path is re-rooted and produces nothing).
-- **M11e-2 — the two python demos (`test_demo_model_data_compare_python.sh` + `_2.sh`),
-  live.** After dedup this is thin: `#1`'s new live coverage = collate"C" on/off end to
-  end at model/data (`--do-add-collateC false` + the `self_test_target_no_collateC`
-  warehouse); `#2`'s new coverage = MODEL-side `--table-partition-column` specify +
-  `--behavior-option-table-create-ignore-specify-partition-column` (catalog-asserted).
-  `#2`'s DATA clean matrix (drop/trunc/child-partition + emitted-SQL) **overlaps the
-  already-ported `scenario_demo_3` (c-3c)** — port only the non-overlapping model-side
-  partition-column bits. Use catalog asserts for all `\d` diffs; do NOT replicate `#2`
-  step-9's stale-`$run_result_code` grep bug — assert `_1_prt_p_` via `_run_capture`.
+- **M11e-2 — the two python demos (DONE, 2026-12-21, this PR).** After dedup, two thin
+  catalog-asserted LIVE scenarios in the `e` group: `scenario_demo_python` (`#1`) —
+  collate"C" ON by default puts `COLLATE "C"` on every target char/text column, and OFF
+  via **both** the CLI `--do-add-collateC false` **and** the `self_test_target_no_collateC`
+  config warehouse (a distinct wiring path) omits it, with a default-collateC
+  data+compare to prove the table still works; `scenario_demo_python_2` (`#2`) — MODEL-side
+  `--table-partition-column statis_date` makes the target partitioned on that column, while
+  `--behavior-option-table-create-ignore-specify-partition-column true` leaves it NOT
+  partitioned, then a data+compare on the partitioned table. Asserted via the target
+  catalog (`pg_collation` / `pg_partitioned_table`), replacing the Java psql `\d` diff
+  (the committed `\d`-expects are Enterprise/HashData-format and won't byte-match SynxDB4).
+  Not re-done (already covered): the commu_day pipeline (`scenario_commu_day`), `#2`'s
+  data-clean drop/trunc/child-partition matrix (`scenario_demo_3`, c-3c), and all the
+  python-conversion diffs incl. `change-drop-partition` (`test_python_corpus.py`). Added a
+  `self_test_target_no_collateC` warehouse to the e2e config. Live-green (`#1`: 36/36 then
+  0/36 then 0/36 + data/compare PASS; `#2`: part_col=statis_date / not-partitioned +
+  data/compare PASS); full `e` group PASS; offline suite 306 passed / 12 skipped. (The
+  Java `#2` step-9 stale-`$run_result_code` grep bug is moot — we assert via catalog, not
+  by grepping emitted SQL.)
 - **M11e-3 — offline python negatives + corpus gap-fill.** Offline pytest (drive
   `ApplicationPythonMigrationJob` directly, as `test_python_corpus.py` does): (1) the
   `test_negative_scenario.sh` **block D** negatives — `--include-python` on an existing
