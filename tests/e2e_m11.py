@@ -761,6 +761,9 @@ def scenario_c1b(config):
 # data split): model once, then N data+compare runs with varying data flags.   #
 # --------------------------------------------------------------------------- #
 _T_SPLIT = "csapdws.t_datasplit"
+# The wide (52-col) COPY-loaded big-dataset table, built by
+# tests/e2e_init_source.py::load_perf_test1 (V2S_PERF_ROWS rows, default 2000).
+_T_PERF = "public.perf_test1"
 
 
 def _model_once_then_runs(config, table, runs, model_extra=()):
@@ -1455,7 +1458,52 @@ def scenario_data_split_hdfs_2(config):
     return _hdfs_data_compare(config, "20231122", _hdfs_opts("print"))
 
 
-_D = ["data_split_hdfs", "data_split_hdfs_2"]
+def scenario_big_dataset(config):
+    """Port of test_data_migration_way_big_dataset.sh on public.perf_test1 — the
+    wide (52-col) COPY-loaded big-dataset table built by tests/e2e_init_source.py
+    (load_perf_test1, V2S_PERF_ROWS rows). One model (drop-before-create true),
+    then a FULL-TABLE (no stat-column) data + compare across all four
+    --data-migration-way values: default (gpfdist), select-together, select-fetch
+    and hdfs. Every step must pass (each data run reloads the whole target, so
+    compare == source every time); the HDFS step cleans HDFS first and uses
+    clean-action=execute, exactly as the Java script did. A final target-count
+    assertion confirms the last (HDFS) way landed all rows."""
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", _T_PERF, "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+
+    def data_then_compare(data_extra, clean_hdfs=False):
+        if clean_hdfs:
+            _clean_hdfs()
+        rc = run_tool(["--config", config, "--job-type", "data", "--include-table", _T_PERF,
+                       "--source-warehouse", "self_test_source",
+                       "--target-warehouse", "self_test_target", *data_extra])
+        if rc != 0:
+            return rc
+        return run_tool(["--config", config, "--job-type", "compare", "--include-table", _T_PERF,
+                         "--source-warehouse", "self_test_source",
+                         "--target-warehouse", "self_test_target"])
+
+    ways = [
+        ("default (gpfdist)", []),
+        ("select-together",   ["--data-migration-way", "select-together"]),
+        ("select-fetch",      ["--data-migration-way", "select-fetch"]),
+        ("hdfs",              _hdfs_opts("execute")),
+    ]
+    for label, extra in ways:
+        print("\n---- big_dataset way [%s] ----" % label)
+        rc = data_then_compare(extra, clean_hdfs=(label == "hdfs"))
+        if rc != 0:
+            print("  -> %s: result [fail] (rc=%d)" % (label, rc))
+            return rc
+        print("  -> %s: result [pass]" % label)
+    return assert_target_count(_T_PERF, int(_env("V2S_PERF_ROWS", "2000")))
+
+
+_D = ["data_split_hdfs", "data_split_hdfs_2", "big_dataset"]
 
 
 def scenario_d(config):
@@ -1516,6 +1564,7 @@ SCENARIOS = {
     "c3": scenario_c3,
     "data_split_hdfs": scenario_data_split_hdfs,
     "data_split_hdfs_2": scenario_data_split_hdfs_2,
+    "big_dataset": scenario_big_dataset,
     "d": scenario_d,
 }
 

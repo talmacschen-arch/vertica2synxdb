@@ -28,8 +28,12 @@ Design decisions (M11b, see PORTING_PLAN / memory):
     the ``0x00`` scenario exercises). ``tb_dirty_data`` (``0x01``) and the two
     ``boundrary_data`` tables are *insert* scripts (not ``COPY`` blocks, despite an
     older note) and load either way; they go through ``vsql`` too so there is one
-    uniform dirty-data path. Still DEFERRED: ``perf_test1`` (a real ``COPY FROM``
-    CSV — the perf/big-dataset scenario, ~M11d) and the target-side ``db_init*``
+    uniform dirty-data path.
+  * **A third loader (M11d).** ``public.perf_test1`` — the wide (52-col) big-dataset
+    / migration-way table — is built by :func:`load_perf_test1`: CREATE from the
+    committed fixture, then bulk-load ``V2S_PERF_ROWS`` generated rows with Vertica
+    ``COPY FROM STDIN`` (the port of the Java manual CSV-COPY step; that 10k-row CSV
+    was never committed). Still DEFERRED: only the target-side ``db_init*``
     (hand-maintained on ``db1test_synxdb``, never ported). See ``DEFERRED`` below.
   * **Env-driven.** Connection comes from the same ``V2S_SRC_*`` env vars as
     ``tests/e2e_m11.py`` — nothing about the environment is hard-coded (repo is
@@ -46,6 +50,7 @@ Exit 0 = all clean-set tables built & verified; non-zero = a statement failed.
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _INIT = os.path.join(_HERE, "fixtures", "java_e2e", "end_to_end_test",
@@ -96,10 +101,19 @@ VSQL_FILES = [
 
 # Deferred — applied by the sub-task that ports the scenario using them.
 DEFERRED = {
-    "public.perf_test1.sql": "real COPY FROM CSV (perf/big-dataset scenario, ~M11d)",
     "db_init.sql": "TARGET UDF pack — hand-maintained on db1test_synxdb (not ported)",
     "db_init_hdfs.sql": "TARGET HDFS UDFs — hand-maintained (not ported)",
 }
+
+# The wide COPY-loaded big-dataset table (M11d big_dataset / migration-way
+# scenario). Its committed fixture ``public.perf_test1.sql`` only CREATEs the
+# table (the ``copy perf_test1 from '...1w.csv'`` line is a comment, and that
+# 10k-row CSV was never in the repo). :func:`load_perf_test1` creates it and then
+# bulk-loads ``V2S_PERF_ROWS`` generated rows with Vertica ``COPY FROM STDIN`` —
+# the port of the Java manual CSV-COPY step. Kept modest by default (wiring /
+# migration-way coverage, not a perf benchmark); override with V2S_PERF_ROWS.
+PERF_FILE = "public.perf_test1.sql"
+PERF_TABLE = "public.perf_test1"
 
 # Tables each clean file is expected to leave present on the source, for a
 # post-load existence/row check (intent verification, not just "ran without error").
@@ -117,6 +131,9 @@ EXPECT = {
     "public.tb_dirty_data": ("rows", 6),
     "public.tb_dirty_data_2": ("rows", 13),
 }
+# perf_test1 is COPY-loaded with a configurable row count; assert exactly what we
+# generated. (Read from env at module load, not via _env, which is defined below.)
+EXPECT[PERF_TABLE] = ("rows", int(os.environ.get("V2S_PERF_ROWS", "2000")))
 # The anchor must end up seeded (testdata = 54 rows across statis_date 20230920..).
 ANCHOR = "csapdws.tb_dws_ct_vona_commu_day"
 
@@ -223,6 +240,38 @@ def apply_file_vsql(path):
                r.stderr[-800:].decode("utf-8", "replace")))
 
 
+def _perf_rows():
+    return int(_env("V2S_PERF_ROWS", "2000"))
+
+
+def load_perf_test1(cur):
+    """Build the wide COPY-loaded source table ``public.perf_test1`` (M11d
+    big-dataset / migration-way scenario). First CREATE it from the committed
+    fixture (its only live statements are ``drop table if exists`` + ``create
+    table``; the ``copy ... from '...1w.csv'`` line is a comment), then generate
+    ``V2S_PERF_ROWS`` deterministic rows and bulk-load them with Vertica ``COPY
+    FROM STDIN`` — the port of the Java manual CSV-COPY step (that 10k-row CSV was
+    never committed). Deterministic, so a re-run (drop+create+reload) is
+    idempotent. Returns the row count loaded.
+
+    Schema (52 cols): ``id`` int, ``c1..c50`` (odd = varchar, even = int),
+    ``last_update`` timestamp. Generated values carry no comma/newline, so plain
+    comma-delimited COPY with no quoting is safe."""
+    apply_file(cur, os.path.join(_INIT, PERF_FILE))     # drop + create
+    n = _perf_rows()
+    base = datetime(2023, 11, 22, 0, 0, 0)
+    lines = []
+    for i in range(1, n + 1):
+        row = [str(i)]
+        for c in range(1, 51):
+            # odd c-columns are varchar, even ones are int (see fixture DDL)
+            row.append("v%d_%d" % (i, c) if c % 2 == 1 else str(i * 100 + c))
+        row.append((base + timedelta(seconds=i)).strftime("%Y-%m-%d %H:%M:%S"))
+        lines.append(",".join(row))
+    cur.copy("COPY %s FROM STDIN DELIMITER ','" % PERF_TABLE, "\n".join(lines) + "\n")
+    return n
+
+
 def connect():
     import vertica_python  # lazy; lives in user site-packages (do not run with -I)
     return vertica_python.connect(
@@ -289,6 +338,13 @@ def main(argv=None):
                 path = os.path.join(_INIT, fn)
                 apply_file_vsql(path)
                 print("  applied %-55s (vsql -f)" % fn)
+            print("== loading perf_test1 (COPY FROM STDIN) ==")
+            nperf = load_perf_test1(cur)
+            try:
+                conn.commit()
+            except Exception:
+                pass
+            print("  loaded %-55s (%d rows via COPY)" % (PERF_TABLE, nperf))
             if DEFERRED:
                 print("\n== deferred (not applied) ==")
                 for fn, why in DEFERRED.items():
