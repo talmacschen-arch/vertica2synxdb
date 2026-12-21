@@ -267,6 +267,12 @@ def build_config():
         # xx2.->yy2.). Mirrors the Java warehouse of the same name.
         "self_test_target_no_schema_map_to_account": dict(
             _dst_conn_fields, **{"schema-name": "", "do-schema-map-in-script": "false"}),
+        # M11e-2 — collate"C" OFF via the config warehouse (not the CLI flag): same
+        # pass-through target, do-add-collateC=false. cli.process reads do-add-collateC
+        # from the target warehouse (a different wiring path than the CLI flag).
+        "self_test_target_no_collateC": dict(
+            _dst_conn_fields, **{"schema-name": "", "do-schema-map-in-script": "false",
+                                 "do-add-collateC": "false"}),
     }
 
     out = os.path.join(cfg_dir, "v2h-current.json")
@@ -1680,7 +1686,157 @@ def scenario_negative(config):
     return bad
 
 
-_E = ["negative"]
+# --------------------------------------------------------------------------- #
+# M11e-2 — python demos (collate"C" toggle + model-side partition column)      #
+# The commu_day model/data/compare pipeline (scenario_commu_day), the python   #
+# conversion diffs (test_python_corpus.py), and the data-clean partition matrix #
+# (scenario_demo_3, c-3c) are already covered; these scenarios add only the     #
+# net-new LIVE DDL behaviour, catalog-asserted (not the Java psql \d diff).     #
+# --------------------------------------------------------------------------- #
+_T_NOPART = "csapdws.tb_dws_ct_vona_commu_day_nopart"
+
+
+def _dst_varchar_collations(table):
+    """(n_c, n_total): how many of the target table's char/text columns use the
+    'C' collation, and how many such columns there are in total."""
+    schema, _, name = table.partition(".")
+    conn = _dst_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            select count(*) filter (where co.collname = 'C'), count(*)
+            from pg_attribute a
+            join pg_class c on c.oid = a.attrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            join pg_type t on t.oid = a.atttypid
+            left join pg_collation co on co.oid = a.attcollation
+            where n.nspname = %s and c.relname = %s
+              and a.attnum > 0 and not a.attisdropped
+              and t.typname in ('varchar', 'bpchar', 'text')
+        """, (schema, name))
+        return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def _dst_partition_col(table):
+    """The target table's first partition-key column name, or None if the table is
+    not partitioned (pg_partitioned_table has no row for it)."""
+    schema, _, name = table.partition(".")
+    conn = _dst_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            select (select a.attname from pg_attribute a
+                      where a.attrelid = c.oid and a.attnum = p.partattrs[0])
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            join pg_partitioned_table p on p.partrelid = c.oid
+            where n.nspname = %s and c.relname = %s
+        """, (schema, name))
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def scenario_demo_python(config):
+    """Port of test_demo_model_data_compare_python.sh — the net-new LIVE coverage:
+    the collate"C" toggle's effect on the target DDL. (The commu_day model/data/compare
+    pipeline is scenario_commu_day; the python-conversion diffs are byte-exact in
+    test_python_corpus.py — sp_* default + no_collateC — so neither is re-done here.)
+    Asserts: default model adds COLLATE "C" to every target char/text column; the CLI
+    --do-add-collateC false omits it; the self_test_target_no_collateC warehouse (config
+    path) omits it; and the (collate"C") table still loads + compares end to end."""
+    T = _ANCHOR            # csapdws.tb_dws_ct_vona_commu_day
+
+    def collate_check(label, expect_c):
+        nc, tot = _dst_varchar_collations(T)
+        ok = tot > 0 and (nc == tot if expect_c else nc == 0)
+        print("  -> %s: %d/%d char cols COLLATE \"C\" (want %s): result [%s]"
+              % (label, nc, tot, "all" if expect_c else "none", "pass" if ok else "fail"))
+        return 0 if ok else 1
+
+    # default: collate"C" ON, then prove the collate"C" table loads + compares
+    if _model(config, T, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+    bad = collate_check("default model", True)
+    rc = run_tool(["--config", config, "--job-type", "data", "--include-table", T,
+                   "--stat-column", "statis_date", "--stat-column-value", "20230920",
+                   "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+    if rc == 0:
+        rc = run_tool(["--config", config, "--job-type", "compare", "--include-table", T,
+                       "--stat-column", "statis_date", "--stat-column-value", "20230920",
+                       "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+    print("  -> default collate\"C\" data+compare @20230920: result [%s]" % ("pass" if rc == 0 else "fail"))
+    bad |= (0 if rc == 0 else 1)
+
+    # collate"C" OFF via the CLI flag
+    if _model(config, T, "self_test_target", "--drop-before-create", "true",
+              "--do-add-collateC", "false") != 0:
+        return 1
+    bad |= collate_check("model --do-add-collateC false (CLI)", False)
+
+    # collate"C" OFF via the config warehouse
+    if _model(config, T, "self_test_target_no_collateC", "--drop-before-create", "true") != 0:
+        return 1
+    bad |= collate_check("model self_test_target_no_collateC (config)", False)
+
+    print("\n======== demo_python overall: result [%s] ========" % ("pass" if bad == 0 else "fail"))
+    return bad
+
+
+def scenario_demo_python_2(config):
+    """Port of test_demo_model_data_compare_python_2.sh — the net-new LIVE coverage:
+    model-side --table-partition-column on a non-partitioned-source real table, and the
+    --behavior-option-table-create-ignore-specify-partition-column toggle. (The data-clean
+    drop/trunc/child-partition matrix overlaps scenario_demo_3 (c-3c); the python
+    drop_partition conversion is byte-exact in test_python_corpus.py — neither is re-done.)
+    Asserted via pg_partitioned_table (replacing the Java psql \\d diff): specify ->
+    target partitioned by statis_date; ignore -> target NOT partitioned; then prove the
+    specified-partition table loads + compares."""
+    T = _T_NOPART          # csapdws.tb_dws_ct_vona_commu_day_nopart (source: not partitioned)
+
+    # specify: target partitioned by statis_date
+    if _model(config, T, "self_test_target", "--drop-before-create", "true",
+              "--table-partition-column", "statis_date") != 0:
+        return 1
+    pc = _dst_partition_col(T)
+    ok = (pc == "statis_date")
+    print("  -> specify --table-partition-column statis_date: target part_col=%s (want statis_date): result [%s]"
+          % (pc, "pass" if ok else "fail"))
+    bad = 0 if ok else 1
+
+    # ignore: the specified partition column is ignored -> target NOT partitioned
+    if _model(config, T, "self_test_target", "--drop-before-create", "true",
+              "--table-partition-column", "statis_date",
+              "--behavior-option-table-create-ignore-specify-partition-column", "true") != 0:
+        return 1
+    pc2 = _dst_partition_col(T)
+    ok2 = (pc2 is None)
+    print("  -> ignore-specify-partition-column: target partitioned=%s (want NOT partitioned): result [%s]"
+          % (pc2 is not None, "pass" if ok2 else "fail"))
+    bad |= 0 if ok2 else 1
+
+    # re-create with the partition column, then prove data + compare on the partitioned table
+    if _model(config, T, "self_test_target", "--drop-before-create", "true",
+              "--table-partition-column", "statis_date") != 0:
+        return 1
+    rc = run_tool(["--config", config, "--job-type", "data", "--include-table", T,
+                   "--stat-column", "statis_date", "--stat-column-value", "20230920",
+                   "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+    if rc == 0:
+        rc = run_tool(["--config", config, "--job-type", "compare", "--include-table", T,
+                       "--stat-column", "statis_date", "--stat-column-value", "20230920",
+                       "--source-warehouse", "self_test_source", "--target-warehouse", "self_test_target"])
+    print("  -> partitioned-table data+compare @20230920: result [%s]" % ("pass" if rc == 0 else "fail"))
+    bad |= (0 if rc == 0 else 1)
+
+    print("\n======== demo_python_2 overall: result [%s] ========" % ("pass" if bad == 0 else "fail"))
+    return bad
+
+
+_E = ["negative", "demo_python", "demo_python_2"]
 
 
 def scenario_e(config):
@@ -1745,6 +1901,8 @@ SCENARIOS = {
     "hd_has_more_cols_hdfs": scenario_hd_has_more_cols_hdfs,
     "d": scenario_d,
     "negative": scenario_negative,
+    "demo_python": scenario_demo_python,
+    "demo_python_2": scenario_demo_python_2,
     "e": scenario_e,
 }
 
