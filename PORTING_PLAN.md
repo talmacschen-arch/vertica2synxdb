@@ -11,7 +11,7 @@ frontend) is a thin REST wrapper and is **out of scope for now** (see §Scope).
 
 Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo &nbsp;·&nbsp; ⛔ blocked
 
-**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b + M11c-3a + M11c-3b + M11c-3c done (M11c-3 complete). M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. M11c-3b = the dirty negative-path slice: `scenario_data_dirty` (0x01, nine pass variants, count 6) + `scenario_data_dirty_2` (0x00, LATIN1 ext-encoding, count 13) live-green via a new pass/fail-aware step runner `_run_expect`. One documented divergence: the 0x00 `x02` step FAILs here (vertica_python strict-UTF-8 `0xff` decode, Risk #1 driver parity) where the Java/JDBC env passed it — faithful tool behaviour, not a port bug. M11c-3c = demo_3 partition clean-behavior (how the data job clears a destination partition before reload across month/year/date-partitioned + non-partitioned tables × two --behavior-option flags) asserted by grepping the SQL the tool EMITS (`add_partition`/`drop_partition`/`delete`/`truncate partition`/child-table name) via a new stdout-capture `_run_capture` + `_check_message`, plus six stat-column-value format negatives and the relative/symlinked config-path dirty re-run — all live-green. **M11c-3 complete; M11d IN PROGRESS: M11d-a (`test_data_split_hdfs.sh` + `_2` — HDFS data way + data-split over HDFS + clean-action execute, live-green, harness-only) DONE.** Remaining: M11d-b/c (big_dataset + `perf_test1` COPY; `hd_has_more_cols` HDFS tail), M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
+**Overall progress: 12 / 12 code milestones done — M0–M10.1 all merged to main. M11 (live-DB e2e) is IN PROGRESS: M11a + M11b + M11c-1 + M11c-1b + M11c-2 + M11c-2b + M11c-3a + M11c-3b + M11c-3c done (M11c-3 complete). M11a = e2e harness + `empty_table`; M11b = source-init (`tests/e2e_init_source.py`, builds+seeds the source tables Java only ever built by hand) + the first REAL-DATA `commu_day` model→data→compare pipeline, live-green against Vertica 25.3 + Cloudberry 2.5.5 db1test_synxdb (gpfdist load, real compare). Two more real port bugs fixed (both Java-`null`-stringify class): `get_input_folder_data_hdfs` None+str, and the entrypoint not creating the gpfdist/model/data IO folders — the latter also **closes the M10.1 gap** via new `__main__.init_io_folders`. Target UDF pack (add/drop_partition, pg_partitions view, …) verified live on db1test_synxdb — the M11a partition-helper risk is resolved. Default suite 306 passed, 12 skipped; `empty_table` + `commu_day` both live-PASS. M11c-1 = the pass-through (schema = source) slice: 8 model→data→compare scenarios live-green (`e2e_m11.py c1`), + one more real port bug fixed (`_load_with_gpfdist` dropped Java's `select-vsql`→HEADER-off guard, so vsql loads skipped the first data row 100→99). Target binary now SynxDB4 4.5.5-rc.4 (was an earlier Cloudberry-based build; v4x still False). M11c-1b = schema-MAP remap (mechanism A: `schema-name` collapse csapdws→csapXXX, and root `schema-map` JSON xx1→yy1) — 2 model→data→compare scenarios live-green, tables land in the remapped target schema (no product change; pure coverage). M11c-2 = the data-path flag slice: 4 scenarios (batch-size, separator, extra-where, data-split) live-green, model-once then N idempotent data+compare runs (19 data / 38 compare PASS). M11c-2b = the model-only slice: 3 scenarios (drop-before-create true/default/rename semantics, --orientation column, target-wider-than-source) live-green, catalog/behaviour-verified (not the Enterprise `\d` expects); rename count + ao_row/ao_column baselined live on SynxDB4. M11c-3b = the dirty negative-path slice: `scenario_data_dirty` (0x01, nine pass variants, count 6) + `scenario_data_dirty_2` (0x00, LATIN1 ext-encoding, count 13) live-green via a new pass/fail-aware step runner `_run_expect`. One documented divergence: the 0x00 `x02` step FAILs here (vertica_python strict-UTF-8 `0xff` decode, Risk #1 driver parity) where the Java/JDBC env passed it — faithful tool behaviour, not a port bug. M11c-3c = demo_3 partition clean-behavior (how the data job clears a destination partition before reload across month/year/date-partitioned + non-partitioned tables × two --behavior-option flags) asserted by grepping the SQL the tool EMITS (`add_partition`/`drop_partition`/`delete`/`truncate partition`/child-table name) via a new stdout-capture `_run_capture` + `_check_message`, plus six stat-column-value format negatives and the relative/symlinked config-path dirty re-run — all live-green. **M11c-3 complete; M11d IN PROGRESS: M11d-a (`test_data_split_hdfs.sh` + `_2` — HDFS data way + data-split over HDFS + clean-action execute, live-green, harness-only) DONE; M11d-b (big_dataset over 4 migration ways + `perf_test1` COPY loader, PR #34) DONE; M11d-c (`hd_has_more_cols` HDFS tail into a widened target) DONE — M11d COMPLETE.** Remaining: M11e (python job ×4 + 2 python demos + negative + offline-mode + the per-table CSV schema-map = mechanism B). See **M11 remaining sub-tasks (planned)** below for the exact per-script list.**
 
 ---
 
@@ -51,8 +51,10 @@ Status legend: ✅ done &nbsp;·&nbsp; 🔵 in progress &nbsp;·&nbsp; ⬜ todo 
 | &nbsp;&nbsp;↳ M11c-3a | source loader for boundary/dirty tables (vsql for 0x00) + boundary pipeline, live-green | ✅ | 2026-12-16 | PR #30 |
 | &nbsp;&nbsp;↳ M11c-3b | dirty 0x01 (9 pass variants) + dirty 0x00 (LATIN1 ext-enc), negative-path aware, live-green | ✅ | 2026-12-17 | this PR |
 | &nbsp;&nbsp;↳ M11c-3c | demo_3 partition clean-behavior (emitted-SQL asserted) + relative/symlinked config-path dirty re-run, live-green | ✅ | 2026-12-17 | this PR |
-| &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | 🟡 in progress | — | — |
+| &nbsp;&nbsp;↳ M11d | HDFS way (data_split_hdfs/_2, big_dataset, hd_has_more_cols tail); infra already live-proven | ✅ DONE | 2026-12-21 | — |
 | &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-a | `test_data_split_hdfs.sh` + `_2` — HDFS data way + data-split over HDFS + clean-action execute, live-green | ✅ DONE | 2026-12-18 | PR #33 |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-b | `test_data_migration_way_big_dataset.sh` — big_dataset over 4 migration ways + perf_test1 COPY loader, live-green | ✅ DONE | 2026-12-21 | PR #34 |
+| &nbsp;&nbsp;&nbsp;&nbsp;↳ M11d-c | `hd_has_more_cols` HDFS tail — HDFS way into a widened target (basic + data-split c3), live-green | ✅ DONE | 2026-12-21 | this PR |
 | &nbsp;&nbsp;↳ M11e | python job ×4 + 2 python demos + negative + offline-mode + schema-MAP mechanism B (per-table CSV) | 🔵 planned | — | — |
 
 **Acceptance rule for every milestone:** ported **and** its tests pass. Any
@@ -868,8 +870,8 @@ webhdfs → datalake_fdw → SynxDB, 5/5 exact; CoreDNS fix in place — see ris
 with the c-3 loader. Scripts:
 - `test_data_split_hdfs.sh`
 - `test_data_split_hdfs_2.sh`
-- `test_data_migration_way_big_dataset.sh` — big_dataset HDFS way (+ `perf_test1` COPY)
-- `test_pipeline_model_data_compare_case_hd_has_more_cols_new.sh` — the HDFS tail of hd_has_more_cols (its non-HDFS head landed in c-2b)
+- `test_data_migration_way_big_dataset.sh` — big_dataset over 4 migration ways (+ `perf_test1` COPY)
+- `test_pipeline_model_data_compare_case_hd_has_more_cols.sh` — the HDFS tail of hd_has_more_cols (its non-HDFS head landed in c-2b). **Correction:** an earlier draft named `..._new.sh` here, but `_new.sh` has NO HDFS steps — the real HDFS tail is only in the non-`_new` script.
 
 **M11d-a — data_split_hdfs (DONE, 2026-12-18).** New harness only (no product
 change): `tests/e2e_m11.py` grew the HDFS-way env/helpers (`_hdfs_host` …
@@ -896,6 +898,34 @@ code behind `exit 0`): model → baseline → one HDFS step. Default suite **306
   DSN cluster alias has no equivalent here; the real `<host>:9870` exercises the same
   `--hdfs-folder-root-cluster-name` override path. HDFS cluster from `V2S_HDFS_*`
   (defaults: 10.14.3.201, webhdfs 9870, folder-root `/test/v2s_e2e`).
+
+**M11d-b — big_dataset + perf_test1 COPY loader (DONE, 2026-12-21, PR #34).** Harness
+only (no product change). `tests/e2e_init_source.py` gained a third source loader,
+`load_perf_test1`: it CREATEs `public.perf_test1` from the committed fixture (whose
+only live statements are `drop` + `create`; the `copy … from '…1w.csv'` line is a
+comment, and that 10k-row CSV was never committed) and then bulk-loads `V2S_PERF_ROWS`
+deterministic rows (default 2000; odd `c`-columns varchar, even int, `last_update`
+timestamp) with Vertica `COPY FROM STDIN` — the port of the Java manual CSV-COPY step.
+`perf_test1` moved out of `DEFERRED` into the init flow + `EXPECT` (post-load row-count
+check); only the target-side `db_init*` stays deferred. `tests/e2e_m11.py` gained
+`scenario_big_dataset`: one model (drop-before-create), then a FULL-TABLE (no
+stat-column) data + compare across all four `--data-migration-way` values — default
+(gpfdist), `select-together`, `select-fetch`, `hdfs` (clean-action=execute, HDFS
+cleaned first) — plus a final target-count assertion; added to the `d` group. Live-
+green (source init `perf_test1`=2000 rows; all four ways data+compare PASS — compare
+verifies `count(*)` + last-N string/number columns `sum(c50)`/`sum(length(c49))`/
+`sum(c48)` equal on both ends); default suite **306 passed / 12 skipped**.
+
+**M11d-c — hd_has_more_cols HDFS tail (DONE, 2026-12-21).** Harness only. The non-HDFS
+head of `hd_has_more_cols` (migrate `csapdws.t_datasplit`, ALTER the target to add 3
+columns the source lacks, re-migrate) already landed in M11c-2b (`scenario_hd_has_more_cols`,
+catalog col-count assertion). This adds `scenario_hd_has_more_cols_hdfs` (in the `d`
+group): self-contained model + widen-target, then the HDFS data way **into the wider
+target** — basic, then `--data-split-column c3` — comparing each time, proving the HDFS
+way loads a target with more columns than the source migrates. Kept separate from the
+c2b head so the c2b group stays HDFS-free. Live-green (widen → 7 cols; hdfs basic +
+hdfs split c3 data+compare PASS); full `d` group (4 scenarios) PASS; default suite
+**306 passed / 12 skipped**. **With this, M11d is complete.**
 
 **M11e — python job + negative + offline + wrap-up.** Includes schema-MAP
 **mechanism B** (the per-table CSV map, `do-schema-map-in-script`, which rewrites

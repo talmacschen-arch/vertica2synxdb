@@ -1503,7 +1503,51 @@ def scenario_big_dataset(config):
     return assert_target_count(_T_PERF, int(_env("V2S_PERF_ROWS", "2000")))
 
 
-_D = ["data_split_hdfs", "data_split_hdfs_2", "big_dataset"]
+def scenario_hd_has_more_cols_hdfs(config):
+    """Port of the HDFS tail of
+    test_pipeline_model_data_compare_case_hd_has_more_cols.sh (the NON-``_new``
+    script). Its non-HDFS head — migrate csapdws.t_datasplit, ALTER the target to
+    add 3 columns absent on the source, re-migrate — is already covered by
+    scenario_hd_has_more_cols (M11c-2b); here we add the HDFS portion that only the
+    non-``_new`` script has: after the target is widened, migrate over the HDFS data
+    way into the wider target — basic, then with --data-split-column c3 — comparing
+    each time. Proves the HDFS way loads a target that has more columns than the
+    source migrates. Self-contained (does its own model + widen) so it runs in the
+    `d` group without the c2b head.
+
+    NOTE: PORTING_PLAN names the M11d script ``..._new.sh`` for this tail, but that
+    is a typo — ``_new.sh`` has NO HDFS steps; the real HDFS tail lives only in the
+    non-``_new`` script, which is what this scenario ports."""
+    tgt = "csapdws.t_datasplit"
+    _clean_hdfs()
+    rc = run_tool(["--config", config, "--job-type", "model",
+                   "--create-schema-if-not-exist", "true", "--drop-before-create", "true",
+                   "--include-table", _T_SPLIT, "--source-warehouse", "self_test_source",
+                   "--target-warehouse", "self_test_target"])
+    if rc != 0:
+        return rc
+    # widen the target: 3 columns the source does not have (the "hd has more cols" case)
+    _dst_exec("alter table %s add column c_xx_1 int, add column c_xx_2 timestamp, "
+              "add column c_xx_3 varchar" % tgt)
+    ncols = _dst_scalar("select count(*) from information_schema.columns "
+                        "where table_schema='csapdws' and table_name='t_datasplit'")
+    print("  -> after ALTER add 3 cols: target col count=%d (want 7): result [%s]"
+          % (ncols, "pass" if ncols == 7 else "fail"))
+    if ncols != 7:
+        return 1
+    # HDFS way into the widened target: basic, then data-split on c3.
+    for label, extra in [("hdfs basic", _hdfs_opts("print")),
+                         ("hdfs split c3", _hdfs_opts("print") + ["--data-split-column", "c3"])]:
+        print("\n---- hd_has_more_cols_hdfs step [%s] ----" % label)
+        rc = _hdfs_data_compare(config, "20231122", extra)      # clean=True by default
+        if rc != 0:
+            print("  -> %s: result [fail] (rc=%d)" % (label, rc))
+            return rc
+        print("  -> %s: result [pass]" % label)
+    return 0
+
+
+_D = ["data_split_hdfs", "data_split_hdfs_2", "big_dataset", "hd_has_more_cols_hdfs"]
 
 
 def scenario_d(config):
@@ -1565,6 +1609,7 @@ SCENARIOS = {
     "data_split_hdfs": scenario_data_split_hdfs,
     "data_split_hdfs_2": scenario_data_split_hdfs_2,
     "big_dataset": scenario_big_dataset,
+    "hd_has_more_cols_hdfs": scenario_hd_has_more_cols_hdfs,
     "d": scenario_d,
 }
 
