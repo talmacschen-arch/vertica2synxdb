@@ -2,13 +2,18 @@
 
 A database migration tool from **Vertica** to **SynxDB** (Apache Cloudberry lineage).
 
-This is a **Python 3 port** of the predecessor Java migration tool. It is being
-migrated **module by module**, keeping behavioural parity with the original and
-validating each module against ported unit tests and the original end-to-end
-scenario corpus.
+This is a **Python 3 port** of the predecessor Java migration tool, migrated
+**module by module**, keeping behavioural parity with the original and validating
+each module against ported unit tests and the original end-to-end scenario corpus.
 
-> Status: **in progress.** See [`PORTING_PLAN.md`](PORTING_PLAN.md) for the phased
-> plan and what is done vs. pending.
+> Status: **port complete.** All code milestones (M0–M10.1) and the full live-DB
+> end-to-end validation (M11a–M11e) are done and merged. The offline suite is
+> **green (309 passed)**, and every job type — model / data / compare / python /
+> offline — is validated live against **Vertica 25.3** (source) and **SynxDB4
+> 4.5.5** (Apache Cloudberry lineage, target), including the HDFS data path. The
+> only intentionally-skipped item is the Enterprise **4X** (disaggregated) target
+> variant — N/A for the MPP target and lacking a 4X test environment. See
+> [`PORTING_PLAN.md`](PORTING_PLAN.md) for the per-milestone history.
 
 ## What the tool does
 
@@ -50,7 +55,35 @@ PORTING_PLAN.md          # phased plan + status
 
 ## Running the tests
 
+### Offline suite (default — no database needed)
+
 ```bash
 pip install -r requirements.txt
 PYTHONPATH=src python -m pytest -q
+```
+
+This is the correctness oracle: ~309 tests, including byte-exact regressions of
+the model-DDL and python-script conversion against the original Java tool's
+`.expect` fixtures. The heavy full-corpus run (the real 3694-row schema-table map
+over every customer script) is opt-in:
+
+```bash
+V2H_CORPUS=1 PYTHONPATH=src python -m pytest tests/test_python_corpus.py -q
+```
+
+### Live end-to-end (opt-in — needs real source + target)
+
+The Java shell end-to-end harness is ported to `tests/e2e_m11.py` (not collected
+by pytest; file name is `e2e_*`). Every connection field is read from the
+environment — nothing about the environment is hard-coded, and no password is
+written to disk. First seed the source tables once, then run scenarios (or a whole
+group, e.g. `e`):
+
+```bash
+# connection env (source = Vertica, target = SynxDB)
+export V2S_SRC_HOST=... V2S_SRC_PORT=... V2S_SRC_USER=... V2S_SRC_DB=... V2S_SRC_PWD=...
+export V2S_DST_HOST=... V2S_DST_PORT=... V2S_DST_USER=... V2S_DST_DB=... V2S_DST_PWD=...
+
+PYTHONPATH=src python tests/e2e_init_source.py        # build + seed the source tables
+PYTHONPATH=src python tests/e2e_m11.py c1 c2 c3 d e   # run scenario groups
 ```
