@@ -30,6 +30,8 @@ A command-line orchestration tool that moves schema, data and application
 
 Online and offline modes are both supported.
 
+For how to install, configure and run it, see the **[User Guide](USAGE.md)**.
+
 ## Why a Python port
 
 The original is a glue tool (JDBC + subprocess + regex + file IO); none of that
