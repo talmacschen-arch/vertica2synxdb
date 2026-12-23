@@ -139,7 +139,7 @@ COMMENT ON COLUMN csapXXX.tb_dws_ct_vona_commu_day.belong_area_code IS '用户�
       ,vdn_id       bigint      --VDN编号
       ,special_agent_type   varchar(40) collate "C"       --专席队列类型
       ,special_agent_name   varchar(300) collate "C"      --专席队列类型名称
-      ,commun_type  varchar collate "C"  (60) collate "C"      --通信类型
+      ,commun_type  varchar (60) collate "C"      --通信类型
       ,channel_type varchar(60) collate "C"       --通道类型
       ,cms_skill_type       varchar(60) collate "C"       --技能类型
       ,is_staff     varchar(60) collate "C"       --技能类型

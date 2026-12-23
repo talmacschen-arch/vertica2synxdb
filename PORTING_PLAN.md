@@ -1017,6 +1017,26 @@ corpora):**
   Fast because the map CSVs are reduced to tables occurring in the scripts. Not covered:
   the corpus does not reveal state leaking between scripts (removing the per-file context
   reset still passes). No product change. Full suite **320 passed / 12 skipped**.
+- **SQL rewrite fixes (2026-12-24) — deliberate deviations from Java.** Parsing the
+  converted SQL with a SynxDB4 4.5.5 parser showed that some faithful output is invalid,
+  and that some `.expect` files recorded it. Fixed in both shipped `v2h.json` copies, with
+  17 `.expect` files corrected (one line each); tests in
+  `tests/test_conversion_rule_fixes.py`:
+  1. `getdate()` became `now()()` (unescaped parentheses in the rule).
+  2. `varchar (60)` / `char (60)` got `collate "C"` twice. Affects `model` too.
+  3. `zeroifnull(a)` became `zerocoalesce(a)`; now `coalesce(a, 0)`.
+  4. `create local temporary table ... on commit preserve rows as select` got the
+     compression and tablespace clauses twice (`create_temporary_table_ddl.py`).
+  5. `datediff` / `timestampdiff` with a quoted unit were not converted. One rule per
+     unit now covers both functions, quoted or not, with aliases, and emits the
+     lower-case name: the target's `timestampdiff_ss` counts any other value as seconds.
+     Units it lacks (quarter, millisecond, ...) are left unconverted.
+
+  Open: upper-case `AS SELECT` without `ON COMMIT` still puts the storage clauses after
+  the query, for temporary and ordinary tables (the match is case-sensitive, as in Java).
+  Open: rules emit `oracle.regexp_*`, which needs `create extension orafce`; SynxDB4 does
+  not ship orafce yet, so those rewrites are untested on the target. SynxDB4's default
+  tablespace is `pg_default`; `dfs_tablespace` in the sample configs is the 3.x name.
 
 **N/A — not ported:** `test_demo_model_data_compare_python_2_4x.sh` — the `_4x`
 Enterprise (4X disaggregated) variant targets `self_test_target_4x`; our target is MPP

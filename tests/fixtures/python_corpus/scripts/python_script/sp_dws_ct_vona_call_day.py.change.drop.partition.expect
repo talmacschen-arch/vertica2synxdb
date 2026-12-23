@@ -491,7 +491,7 @@ ON COMMIT PRESERVE ROWS
 
     hdsql.append(''' oracle.regexp_not_like(b.xx, '^[0-9]+([.]{1}[0-9]+){0,1}$') ''' % vars())
 
-    hdsql.append(''' now()() ''' % vars())
+    hdsql.append(''' now() ''' % vars())
 
     hdsql.append(''' vnid as bigint ) ''' % vars())
 

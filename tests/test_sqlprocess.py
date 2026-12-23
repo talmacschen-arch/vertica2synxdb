@@ -20,8 +20,8 @@ DATATYPE_MAP_V2 = [{
     "mapping-rule-list": [
         {"match-type": "regex", "from": r"(?i)\svarchar(\s*\(\s*\d+\s*\))", "to": ' varchar$1 collate "C" '},
         {"match-type": "regex", "from": r"(?i)\schar(\s*\(\s*\d+\s*\))", "to": ' char$1 collate "C" '},
-        {"match-type": "regex", "from": r"(?i)\svarchar(,|\s|\))", "to": ' varchar collate "C" $1'},
-        {"match-type": "regex", "from": r"(?i)\schar(,|\s|\))", "to": ' char collate "C" $1'},
+        {"match-type": "regex", "from": r"(?i)\svarchar(?!\s*\()(,|\s|\))", "to": ' varchar collate "C" $1'},
+        {"match-type": "regex", "from": r"(?i)\schar(?!\s*\()(,|\s|\))", "to": ' char collate "C" $1'},
         {"match-type": "regex", "from": r"(?i)\stext(,|\s|\))", "to": ' text collate "C" $1'},
     ],
 }]
