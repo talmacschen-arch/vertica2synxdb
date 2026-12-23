@@ -1315,3 +1315,9 @@ re-done as a thin FastAPI/Flask service as a separate track.
   `EXPORT TO PARQUET` connectivity is separately unverified. **User decision: keep the
   HDFS path gphdfs port-only and defer** (revisit at M11 or when a gphdfs-capable
   target / the datalake_fdw adaptation is in scope). Recorded in the risk register.
+- **2026-12-24** — python job: added a conversion check (`conversion_check.py`, not in the
+  Java tool). SQL the block scanner does not recognise used to pass through unchanged
+  while the script was reported PASS; it is now listed with Vertica-only syntax left in
+  the output, in `<output>/conversion_check.txt` and as `[WARN]` log lines. Report only:
+  converted scripts, job result and exit code are unchanged. Tests:
+  `tests/test_python_conversion_check.py`.

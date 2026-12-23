@@ -29,7 +29,7 @@ from the Java ``doIt`` / ``extractSQLThenConvert_generalWay``.
 
 import os
 import re
-from typing import List
+from typing import List, Tuple
 
 from ....common.job import Job
 from ....context import JobContext
@@ -42,8 +42,10 @@ from ....utility import (
     message_utility,
     string_utility,
 )
+from . import conversion_check
 
 SEP = os.sep
+CHECK_REPORT_NAME = "conversion_check.txt"
 
 
 class ApplicationPythonMigrationJob(Job):
@@ -101,6 +103,7 @@ class ApplicationPythonMigrationJob(Job):
         common_python_lib_file_path = ctx.get_python_lib_file_path()
         create_link = ctx.get_create_link_to_python_lib_file_path()
         python_lib_link_created_dir = set()
+        check_report: List[str] = []
 
         for file_path in candidate_python_script_file_list:
             result = False
@@ -186,6 +189,11 @@ class ApplicationPythonMigrationJob(Job):
                     file_writer_util.write_to_file(
                         output_file_path, schema_in_script_conversion_result, True)
 
+                    if not is_tablename:
+                        check_report.extend(self._check_converted(
+                            file_path, script_content,
+                            output_file_path, schema_in_script_conversion_result))
+
                     if is_tablename:
                         log_utility.print_run_info_f(
                             "Write table name list to: %s \n", output_file_path)
@@ -224,6 +232,8 @@ class ApplicationPythonMigrationJob(Job):
                 traceback.print_exc()
                 result = False
                 final_result = False
+                check_report.append(
+                    "%s: conversion failed: %s" % (os.path.normpath(file_path), e))
                 # loop to next python script
             finally:
                 if is_tablename:
@@ -239,7 +249,32 @@ class ApplicationPythonMigrationJob(Job):
                 log_utility.print_run_info_f("%s", summary_info)
                 log_utility.print_summary_info_f("%s", summary_info)
 
+        if not is_tablename:
+            report_path = ctx.get_output_folder_python() + SEP + CHECK_REPORT_NAME
+            file_writer_util.write_to_file(
+                report_path, check_report or ["nothing to review"], True)
+            log_utility.print_run_info_f("Write conversion check report: %s \n", report_path)
+
         return final_result
+
+    def _check_converted(self, source_path: str, source_lines: List[str],
+                         output_path: str, output_lines: List[str]) -> List[str]:
+        """Report what the conversion did not cover (see conversion_check). Does not
+        affect the job result."""
+        report = [
+            "%s:%d: %s: %s" % (os.path.normpath(path), f.line, f.kind, f.text)
+            for path, findings in (
+                (source_path, conversion_check.find_unconverted_sql(
+                    source_lines, self._converted_ranges)),
+                (output_path, conversion_check.find_vertica_leftovers(output_lines)))
+            for f in findings]
+        for line in report:
+            log_utility.print_run_info_f("[WARN] %s\n", line)
+        if report:
+            log_utility.print_summary_info_f(
+                "%s", "job [python], check [WARN], python script [%s], items to review [%d]\n"
+                % (os.path.basename(source_path), len(report)))
+        return report
 
     def extract_sql_then_convert_general_way(
             self, file_name: str, input_code_lines: List[str], ctx: JobContext) -> List[str]:
@@ -248,6 +283,7 @@ class ApplicationPythonMigrationJob(Job):
         debug = ctx.is_debug()
         total = len(input_code_lines)
         sql_element_conversion_result: List[str] = []
+        self._converted_ranges: List[Tuple[int, int]] = []  # 1-based, for the check
 
         if debug:
             log_utility.print_run_info_f("inputCodeLines: " + "\n".join(input_code_lines))
@@ -273,6 +309,7 @@ class ApplicationPythonMigrationJob(Job):
             )
 
             if starts_block:
+                block_start = cur + 1
                 extracted_sqls: List[str] = []
                 after_last_3_quote = ""
                 potential_first_line = ""
@@ -357,6 +394,7 @@ class ApplicationPythonMigrationJob(Job):
                     convert_result_sql += after_last_3_quote
 
                 sql_element_conversion_result.append(convert_result_sql)
+                self._converted_ranges.append((block_start, cur))
                 # cur already advanced above
             else:
                 sql_element_conversion_result.append(current_line)
