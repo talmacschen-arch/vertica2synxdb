@@ -54,7 +54,7 @@ _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _DISTRIBUTED_REPLICATED = re.compile(r"DISTRIBUTED\s+REPLICATED", re.IGNORECASE)
 _DISTRIBUTED_RANDOMLY = re.compile(r"DISTRIBUTED\s+RANDOMLY", re.IGNORECASE)
-_AS_SELECT = re.compile(r"as\s+select")  # case-sensitive, matching the Java
+_AS_SELECT = re.compile(r"\bas\s+select\b", re.IGNORECASE)  # Java: lower case only
 
 
 class CreateTableDDL(DDLObj):
@@ -189,7 +189,7 @@ class CreateTableDDL(DDLObj):
         if _AS_SELECT.search(converted):
             if comp_ts:
                 converted = converted.replace(comp_ts, "")
-            converted = re.sub(r"as\s+select", " %s as select " % comp_ts, converted, count=1)
+            converted = sub_first(_AS_SELECT, " %s as select " % comp_ts, converted)
 
         # datatype mapping (M5)
         datatype_result = do_datatype_conversion([converted], ctx)

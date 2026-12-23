@@ -112,3 +112,22 @@ def test_temp_table_as_select_without_on_commit_still_gets_the_clauses(ctx):
     assert " ".join(out.split()) == (
         "create local temporary table t1 with (appendonly=true) tablespace ts1 "
         "as select a from s.t DISTRIBUTED BY (a)")
+
+
+@pytest.mark.parametrize("as_select", ["as select", "AS SELECT", "As\n  Select"])
+@pytest.mark.parametrize("create,target", [
+    ("create table s.t1", "create table s.t1"),
+    ("CREATE LOCAL TEMPORARY TABLE t1", "CREATE LOCAL TEMPORARY TABLE t1"),
+])
+def test_as_select_keeps_clauses_ahead_of_the_query_in_any_case(ctx, create, target, as_select):
+    out = converter.do_native_conversion(["%s %s a from s.t" % (create, as_select)], ctx)[0]
+    assert " ".join(out.replace(";", "").split()) == (
+        target + " with (appendonly=true) tablespace ts1 as select a from s.t")
+
+
+def test_upper_case_temp_table_as_select_with_on_commit_has_each_clause_once(ctx):
+    out = converter.do_native_conversion([
+        "CREATE LOCAL TEMPORARY TABLE t1 ON COMMIT PRESERVE ROWS AS SELECT a FROM s.t"], ctx)[0]
+    assert " ".join(out.split()) == (
+        "CREATE LOCAL TEMPORARY TABLE t1 with (appendonly=true) ON COMMIT PRESERVE ROWS "
+        "tablespace ts1 AS SELECT a FROM s.t")

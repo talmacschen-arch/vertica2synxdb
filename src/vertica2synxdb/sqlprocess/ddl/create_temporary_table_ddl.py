@@ -32,7 +32,7 @@ _SEGMENTED_ALL_NODES = re.compile(
 _ON_COMMIT = re.compile(r"ON\s+COMMIT\s+PRESERVE\s+ROWS", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
-_AS_SELECT = re.compile(r"as\s+select")
+_AS_SELECT = re.compile(r"\bas\s+select\b", re.IGNORECASE)  # Java: lower case only
 
 
 class CreateTemporaryTableDDL(DDLObj):
@@ -89,7 +89,7 @@ class CreateTemporaryTableDDL(DDLObj):
         if _AS_SELECT.search(converted) and not _ON_COMMIT.search(converted):
             if comp_ts:
                 converted = converted.replace(comp_ts, "")
-            converted = re.sub(r"as\s+select", " %s as select " % comp_ts, converted, count=1)
+            converted = sub_first(_AS_SELECT, " %s as select " % comp_ts, converted)
 
         datatype_result = do_datatype_conversion([converted], ctx)
         datatype_v2_result = do_datatype_conversion_v2(datatype_result, ctx)
