@@ -1344,3 +1344,12 @@ re-done as a thin FastAPI/Flask service as a separate track.
   the output, in `<output>/conversion_check.txt` and as `[WARN]` log lines. Report only:
   converted scripts, job result and exit code are unchanged. Tests:
   `tests/test_python_conversion_check.py`.
+- **2026-12-24** — python job: first execution test on a real target.
+  `tests/e2e_python_app.py` converts `fixtures/python_e2e/app_sample.py`, runs the result
+  on SynxDB4 4.5.5-rc.4 and checks the tables it builds (**live-green**; the same test
+  fails on the code before the 2026-12-24 conversion fixes). Not covered: the customers'
+  own `hdPythonFunctions` library, the schema-table map, and `oracle.regexp_*`.
+  The `e2e_m11.py` groups were rerun on SynxDB4 the same day: all pass except `c3`, where
+  `data_dirty_2` is **intermittent**, also on the code before those fixes. The separator
+  check samples `limit 3` rows without an order through vertica_python, and fails when
+  the sample includes the 0xff row, even for `select-vsql`. Not fixed.
