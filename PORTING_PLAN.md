@@ -1034,7 +1034,8 @@ corpora):**
 
   6. (follow-up PR) `AS SELECT` is now matched in any case. Java matched lower case only,
      so upper-case `CREATE TABLE ... AS SELECT` got the storage clauses after the query.
-     Open: `AS (SELECT ...)`, `AS WITH ... SELECT` and `AS /*+hint*/ SELECT` still do.
+  7. (follow-up PR) Same for `AS (SELECT ...)`, `AS WITH ... SELECT` and
+     `AS /*+hint*/ SELECT`.
 
   Open: rules emit `oracle.regexp_*`, which needs `create extension orafce`; SynxDB4 does
   not ship orafce yet, so those rewrites are untested on the target. SynxDB4's default

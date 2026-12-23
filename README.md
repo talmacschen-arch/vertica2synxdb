@@ -8,7 +8,7 @@ each module against ported unit tests and the original end-to-end scenario corpu
 
 > Status: **port complete.** All code milestones (M0–M10.1) and the full live-DB
 > end-to-end validation (M11a–M11e) are done and merged. The offline suite is
-> **green (408 passed)**, and every job type — model / data / compare / python /
+> **green (476 passed)**, and every job type — model / data / compare / python /
 > offline — is validated live against **Vertica 25.3** (source) and **SynxDB4
 > 4.5.5** (Apache Cloudberry lineage, target), including the HDFS data path. The
 > only intentionally-skipped item is the Enterprise **4X** (disaggregated) target
@@ -64,7 +64,7 @@ pip install -r requirements.txt
 PYTHONPATH=src python -m pytest -q
 ```
 
-This is the correctness oracle: ~400 tests, including byte-exact regressions of
+This is the correctness oracle: ~480 tests, including byte-exact regressions of
 the model-DDL and python-script conversion against the original Java tool's
 `.expect` fixtures (corrected where the Java output was not valid target SQL, see
 `tests/test_conversion_rule_fixes.py`). The heavy full-corpus run (the real 3694-row schema-table map

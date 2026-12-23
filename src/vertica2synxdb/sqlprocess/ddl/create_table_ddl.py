@@ -32,7 +32,7 @@ constraints — so the DISABLED/ENABLED keyword never reaches the target.
 import re
 
 from .ddl_obj import DDLObj
-from ._regex_util import sub_first
+from ._regex_util import move_before_as_query, sub_first
 from ...utility import string_utility, check_utility, log_utility
 from ..converter import (
     do_datatype_conversion,
@@ -54,7 +54,6 @@ _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _DISTRIBUTED_REPLICATED = re.compile(r"DISTRIBUTED\s+REPLICATED", re.IGNORECASE)
 _DISTRIBUTED_RANDOMLY = re.compile(r"DISTRIBUTED\s+RANDOMLY", re.IGNORECASE)
-_AS_SELECT = re.compile(r"\bas\s+select\b", re.IGNORECASE)  # Java: lower case only
 
 
 class CreateTableDDL(DDLObj):
@@ -185,11 +184,8 @@ class CreateTableDDL(DDLObj):
             else:
                 converted += "\n" + comp_ts
 
-        # AS SELECT special case (reposition the compression/tablespace clause)
-        if _AS_SELECT.search(converted):
-            if comp_ts:
-                converted = converted.replace(comp_ts, "")
-            converted = sub_first(_AS_SELECT, " %s as select " % comp_ts, converted)
+        # AS <query> special case (reposition the compression/tablespace clause)
+        converted = move_before_as_query(comp_ts, converted)
 
         # datatype mapping (M5)
         datatype_result = do_datatype_conversion([converted], ctx)

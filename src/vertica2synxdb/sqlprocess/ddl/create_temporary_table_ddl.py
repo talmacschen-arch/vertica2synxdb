@@ -18,7 +18,7 @@ hash(col) ALL NODES``. Simpler than CreateTableDDL: it carries its own SEGMENTED
 import re
 
 from .ddl_obj import DDLObj
-from ._regex_util import sub_first
+from ._regex_util import move_before_as_query, sub_first
 from ...utility import string_utility
 from ..converter import do_datatype_conversion, do_datatype_conversion_v2
 
@@ -32,7 +32,6 @@ _SEGMENTED_ALL_NODES = re.compile(
 _ON_COMMIT = re.compile(r"ON\s+COMMIT\s+PRESERVE\s+ROWS", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
-_AS_SELECT = re.compile(r"\bas\s+select\b", re.IGNORECASE)  # Java: lower case only
 
 
 class CreateTemporaryTableDDL(DDLObj):
@@ -85,11 +84,9 @@ class CreateTemporaryTableDDL(DDLObj):
         else:
             converted += "\n" + comp_ts
 
-        # With ON COMMIT the clauses are already in place, ahead of AS SELECT.
-        if _AS_SELECT.search(converted) and not _ON_COMMIT.search(converted):
-            if comp_ts:
-                converted = converted.replace(comp_ts, "")
-            converted = sub_first(_AS_SELECT, " %s as select " % comp_ts, converted)
+        # With ON COMMIT the clauses are already in place, ahead of AS <query>.
+        if not _ON_COMMIT.search(converted):
+            converted = move_before_as_query(comp_ts, converted)
 
         datatype_result = do_datatype_conversion([converted], ctx)
         datatype_v2_result = do_datatype_conversion_v2(datatype_result, ctx)
