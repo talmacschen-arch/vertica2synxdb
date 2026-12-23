@@ -10,7 +10,8 @@ hash(col) ALL NODES``. Simpler than CreateTableDDL: it carries its own SEGMENTED
   - compression/tablespace: if ON COMMIT PRESERVE ROWS, compression goes *before* it
     and tablespace *after* it (temp-table ordering differs from normal tables);
     else positioned before DISTRIBUTED BY / PARTITION BY, else appended
-  - AS SELECT special case; then datatype mapping (M5)
+  - AS SELECT special case, skipped when ON COMMIT already placed the clauses (Java
+    added them a second time, which the target rejects); then datatype mapping (M5)
   - NB: unlike CreateTableDDL, the result is NOT terminated with ';'.
 """
 
@@ -84,7 +85,8 @@ class CreateTemporaryTableDDL(DDLObj):
         else:
             converted += "\n" + comp_ts
 
-        if _AS_SELECT.search(converted):
+        # With ON COMMIT the clauses are already in place, ahead of AS SELECT.
+        if _AS_SELECT.search(converted) and not _ON_COMMIT.search(converted):
             if comp_ts:
                 converted = converted.replace(comp_ts, "")
             converted = re.sub(r"as\s+select", " %s as select " % comp_ts, converted, count=1)

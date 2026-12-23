@@ -138,12 +138,12 @@
         },
         {
           "match-type": "regex",
-          "from": "(?i)\\svarchar(,|\\s|\\))",
+          "from": "(?i)\\svarchar(?!\\s*\\()(,|\\s|\\))",
           "to": " varchar collate \"C\" $1"
         },
         {
           "match-type": "regex",
-          "from": "(?i)\\schar(,|\\s|\\))",
+          "from": "(?i)\\schar(?!\\s*\\()(,|\\s|\\))",
           "to": " char collate \"C\" $1"
         },
         {
@@ -202,21 +202,28 @@
     },
     {
       "match-type": "regex",
-      "from": "(?i)getdate()",
+      "from": "(?i)\\bgetdate\\s*\\(\\s*\\)",
       "to": "now()",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)ifnull\\s*\\(",
+      "from": "(?i)\\bzeroifnull\\s*\\(((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*)\\)",
+      "to": "coalesce($1, 0)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\bifnull\\s*\\(",
       "to": "coalesce(",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)isnull\\s*\\(",
+      "from": "(?i)\\bisnull\\s*\\(",
       "to": "coalesce(",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
@@ -588,42 +595,49 @@
 
     {
       "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*month",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:year|yyyy|yy)\\1(?=\\s*,)",
+      "to": "timestampdiff_ss('year'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:month|mm|m)\\1(?=\\s*,)",
       "to": "timestampdiff_ss('month'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*day",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:week|ww|wk)\\1(?=\\s*,)",
+      "to": "timestampdiff_ss('week'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:day|dd|d)\\1(?=\\s*,)",
       "to": "timestampdiff_ss('day'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*hour",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:hour|hh)\\1(?=\\s*,)",
       "to": "timestampdiff_ss('hour'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*minute",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:minute|mi|n)\\1(?=\\s*,)",
       "to": "timestampdiff_ss('minute'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*second",
-      "to": "timestampdiff_ss('second'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-    {
-      "match-type": "regex",
-      "from": "(?i)timestampdiff\\s*\\(\\s*s",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:second|ss|s)\\1(?=\\s*,)",
       "to": "timestampdiff_ss('second'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
@@ -680,49 +694,7 @@
       "scope-file-name-format": "regex"
     },
 
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*day",
-      "to": "timestampdiff_ss('day'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*d",
-      "to": "timestampdiff_ss('day'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*'d'",
-      "to": "timestampdiff_ss('day'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
 
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*second",
-      "to": "timestampdiff_ss('second'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*s",
-      "to": "timestampdiff_ss('second'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-    {
-      "match-type": "regex",
-      "from": "(?i)datediff\\s*\\(\\s*'second'",
-      "to": "timestampdiff_ss('second'",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
 
     {
       "match-type": "regex",
