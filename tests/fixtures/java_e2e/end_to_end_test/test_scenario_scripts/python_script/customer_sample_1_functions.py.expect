@@ -62,6 +62,7 @@ try:
          with (appendonly=true, compresstype=zstd, compresslevel=5)
 ON COMMIT PRESERVE ROWS
  tablespace dfs_tablespace 
+         
          ''' % vars()
 
     hdsql =''' select lead(is_staff, 8,  0::varchar ) from csap661.tb_rp_ct_86hl_10086_skill_monitor_day
@@ -101,9 +102,8 @@ create table tb_rp_ct_86hl_10086_skill_monitor_day_3
               ,device_type           bigint   ,  --技能队列名称     
               is_flow_ivr   varchar(60) collate "C" ,
               contact_sort2 bigint,
-                )
-          SEGMENTED BY hash(skill_id) ALL NODES
-with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace ;
+                ) with (appendonly=true, compresstype=zstd, compresslevel=5) tablespace dfs_tablespace 
+DISTRIBUTED BY (skill_id);
 '''%vars())
 
     hdsql =''' select and (lead(is_flow_ivr,7, 0::varchar )over(partition by gcid) or lead(contact_sort2,1, 0::bigint )over(partition by gcid or lead(is_flow_ivr,7, 0::varchar )over(partition by gcid) from csap661.tb_rp_ct_86hl_10086_skill_monitor_day

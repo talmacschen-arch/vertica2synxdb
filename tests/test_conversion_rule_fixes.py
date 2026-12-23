@@ -64,7 +64,6 @@ def test_function_rewrites(ctx, sql, expected):
 @pytest.mark.parametrize("unit,normal", [
     ("year", "year"), ("yy", "year"), ("yyyy", "year"),
     ("month", "month"), ("mm", "month"), ("m", "month"),
-    ("week", "week"), ("ww", "week"), ("wk", "week"),
     ("day", "day"), ("dd", "day"), ("d", "day"), ("DAY", "day"),
     ("hour", "hour"), ("hh", "hour"),
     ("minute", "minute"), ("mi", "minute"), ("n", "minute"),
@@ -74,6 +73,55 @@ def test_date_difference_unit_is_normalised(ctx, function, unit, normal):
     expected = "select timestampdiff_ss('%s', a, b)" % normal
     assert _functions("select %s(%s, a, b)" % (function, unit), ctx) == expected
     assert _functions("select %s( '%s', a, b)" % (function, unit), ctx) == expected
+
+
+def _week(a, b):
+    monday = "date_trunc('week', (%s)::timestamp + interval '1 day')::date"
+    return "((%s - %s) / 7)" % (monday % b, monday % a)
+
+
+# Vertica weeks start on Sunday; timestampdiff_ss counts full 7-day spans.
+@pytest.mark.parametrize("sql,expected", [
+    ("select timestampdiff('week', a, b)", "select " + _week(" a", " b")),
+    ("select DATEDIFF(ww,nvl(a, f(b, 1)),b) + 1", "select " + _week("nvl(a, f(b, 1))", "b") + " + 1"),
+])
+def test_week_difference(ctx, sql, expected):
+    assert _functions(sql, ctx) == expected
+
+
+def test_week_number_counts_from_sunday(ctx):
+    assert _functions("select week(nvl(a, b)), this_week(a)", ctx) == (
+        "select floor((date_part('doy', (nvl(a, b))::timestamp) + date_part('dow', "
+        "date_trunc('year', (nvl(a, b))::timestamp)) + 6) / 7), this_week(a)")
+
+
+@pytest.mark.parametrize("sql,expected", [
+    ("select a/b from t", "select a*1.0/b from t"),
+    ("select sum(a) / sum(b) from t", "select sum(a)*1.0 / sum(b) from t"),
+    ("select a/4*100", "select a*1.0/4*100"),
+    ("select %(N)s/b", "select %(N)s*1.0/b"),
+    ("select 'x', a/b, 'y/z'", "select 'x', a*1.0/b, 'y/z'"),
+])
+def test_integer_division_keeps_the_fraction(ctx, sql, expected):
+    assert _functions(sql, ctx) == expected
+
+
+@pytest.mark.parametrize("sql", [
+    "select a/2.5", "select 'a/b' || c", "select to_char(a, 'yyyy/mm/dd')",
+    "select /*+direct*/ a", "select a /* b */ from t"])
+def test_not_an_integer_division(ctx, sql):
+    assert _functions(sql, ctx) == sql
+
+
+@pytest.mark.parametrize("char", list(r"\.^$|?*+()[]{}"))
+def test_single_regex_character_is_not_taken_literally(ctx, char):
+    assert _functions("select regexp_replace(a, '%s', 'x')" % char, ctx) == (
+        "select pg_catalog.regexp_replace(a, '%s', 'x', 'g')" % char)
+
+
+def test_single_plain_character_still_uses_replace(ctx):
+    assert _functions("select regexp_replace(a, ',', 'x')", ctx) == (
+        "select pg_catalog.replace(a, ',', 'x')")
 
 
 @pytest.mark.parametrize("sql", [
@@ -181,3 +229,50 @@ def test_cte_after_a_plain_create_table_does_not_attract_the_clauses(ctx):
     assert " ".join(out.split()) == (
         "create local temporary table t1 (a bigint) %s DISTRIBUTED BY (a); "
         "insert into t1 with x as (select 1 a) select a from x" % _CLAUSES)
+
+
+def _native(sql, ctx):
+    return " ".join(converter.do_native_conversion([sql], ctx)[0].replace(";", " ").split()).replace("( ", "(")
+
+
+@pytest.mark.parametrize("tail,distribution", [
+    ("segmented by hash(a) all nodes", " DISTRIBUTED BY (a)"),
+    ("ORDER BY a, b SEGMENTED BY HASH(t1.a, t1.b) ALL NODES KSAFE 1", " DISTRIBUTED BY (a, b)"),
+    ("order by a", ""), ("unsegmented all nodes", ""), ("order by a unsegmented all nodes ksafe", ""),
+])
+def test_ordinary_table_segmentation(ctx, tail, distribution):
+    out = _native("create table s.t1 (a int, b int) " + tail, ctx)
+    assert out.replace("(a, b)", "(a,b)") == (
+        "create table s.t1 (a bigint, b bigint) %s%s" % (_CLAUSES, distribution)
+    ).replace("(a, b)", "(a,b)")
+
+
+_RANKED = "select a, row_number() over(partition by b order by a) rn from s.t"
+
+
+@pytest.mark.parametrize("create", ["create table s.t1", "create local temporary table t1"])
+@pytest.mark.parametrize("tail,converted", [
+    ("", ""), (" order by a", " order by a"),
+    (" segmented by hash(a) all nodes", " DISTRIBUTED BY (a)"),
+    (" order by a segmented by hash(a) all nodes", " DISTRIBUTED BY (a)"),
+    (" order by a unsegmented all nodes", ""),
+])
+def test_as_query_keeps_the_order_of_its_window_functions(ctx, create, tail, converted):
+    assert _native("%s as %s%s" % (create, _RANKED, tail), ctx).lower() == (
+        "%s %s as %s%s" % (create, _CLAUSES, _RANKED, converted)).lower()
+
+
+@pytest.mark.parametrize("rows", ["PRESERVE", "DELETE"])
+@pytest.mark.parametrize("tail", ["", " order by a", " unsegmented all nodes"])
+def test_temp_table_with_on_commit(ctx, rows, tail):
+    out = _native("create local temporary table t1 (a int) on commit %s rows%s" % (
+        rows.lower(), tail), ctx)
+    assert out == ("create local temporary table t1 (a bigint) with (appendonly=true) "
+                   "ON COMMIT %s ROWS tablespace ts1" % rows)
+
+
+def test_partition_column_without_parentheses(ctx):
+    ctx.partition_rule = _load(_RULES)["partition-rule"]
+    header = "create table s.t1 (a int, statis_date varchar(8)) partition by "
+    assert _native(header + "statis_date", ctx) == _native(header + "(statis_date)", ctx)
+    assert "PARTITION BY LIST (statis_date)" in _native(header + "statis_date", ctx)
