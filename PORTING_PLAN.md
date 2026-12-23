@@ -1008,6 +1008,15 @@ corpora):**
   3694-row schema-table map is cleared and `do-schema-map-in-script` turned off — these
   tests assert file presence/filtering, not byte-exact content, which is the corpus's
   job). Full suite now **309 passed / 12 skipped**.
+- **M11e-3 follow-up (2026-12-23) — three python assertions the Java scripts make and
+  we did not.** New `tests/test_python_directory.py` (11 tests, default-run, ~1.5s):
+  (1) whole-directory run with schema mapping ON, all 7 non-manual scripts byte-exact vs
+  `.expect` (`test-pythons.sh`); (2) `hdPythonFunctions.py` symlinked beside the scripts
+  at every output level (`test-pythons.sh`); (3) `--do-add-collateC false` on the command
+  line, byte-exact vs `.no.collateC.expect` (`test_demo_model_data_compare_python.sh`).
+  Fast because the map CSVs are reduced to tables occurring in the scripts. Not covered:
+  the corpus does not reveal state leaking between scripts (removing the per-file context
+  reset still passes). No product change. Full suite **320 passed / 12 skipped**.
 
 **N/A — not ported:** `test_demo_model_data_compare_python_2_4x.sh` — the `_4x`
 Enterprise (4X disaggregated) variant targets `self_test_target_4x`; our target is MPP
