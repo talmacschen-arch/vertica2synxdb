@@ -131,3 +131,53 @@ def test_upper_case_temp_table_as_select_with_on_commit_has_each_clause_once(ctx
     assert " ".join(out.split()) == (
         "CREATE LOCAL TEMPORARY TABLE t1 with (appendonly=true) ON COMMIT PRESERVE ROWS "
         "tablespace ts1 AS SELECT a FROM s.t")
+
+
+_CLAUSES = "with (appendonly=true) tablespace ts1"
+
+
+@pytest.mark.parametrize("query", [
+    "AS (SELECT a FROM s.t)",
+    "as(select a from s.t)",
+    "AS ((SELECT a FROM s.t) UNION (SELECT a FROM s.u))",
+    "AS WITH x AS (SELECT 1 a) SELECT a FROM x",
+    "AS /*+direct*/ SELECT a FROM s.t",
+    "AS /*+ direct, label(x) */ (SELECT a FROM s.t)",
+    "AS -- note\nSELECT a FROM s.t",
+])
+@pytest.mark.parametrize("header", [
+    "CREATE TABLE s.t1",
+    "CREATE TABLE IF NOT EXISTS s.t1",
+    "CREATE TABLE s.t1 (a, b)",
+    "CREATE TABLE s.t_%(ARG_OPTIME)s",
+    "CREATE LOCAL TEMPORARY TABLE t1",
+])
+def test_clauses_go_ahead_of_every_form_of_as_query(ctx, header, query):
+    out = converter.do_native_conversion(["%s %s" % (header, query)], ctx)[0]
+    assert " ".join(out.replace(";", "").split()) == (
+        "%s %s %s" % (header, _CLAUSES, " ".join(query.split())))
+
+
+@pytest.mark.parametrize("query", [
+    "AS (SELECT a FROM s.t)", "AS WITH x AS (SELECT 1 a) SELECT a FROM x",
+    "AS /*+direct*/ SELECT a FROM s.t"])
+def test_as_query_with_on_commit_or_distribution_has_each_clause_once(ctx, query):
+    out = converter.do_native_conversion([
+        "CREATE LOCAL TEMPORARY TABLE t1 ON COMMIT PRESERVE ROWS " + query], ctx)[0]
+    assert " ".join(out.split()) == (
+        "CREATE LOCAL TEMPORARY TABLE t1 with (appendonly=true) ON COMMIT PRESERVE ROWS "
+        "tablespace ts1 " + query)
+    out = converter.do_native_conversion([
+        "CREATE LOCAL TEMPORARY TABLE t1 %s SEGMENTED BY hash(a) ALL NODES" % query], ctx)[0]
+    assert " ".join(out.split()) == (
+        "CREATE LOCAL TEMPORARY TABLE t1 %s %s DISTRIBUTED BY (a)" % (_CLAUSES, query))
+
+
+def test_cte_after_a_plain_create_table_does_not_attract_the_clauses(ctx):
+    # One python SQL block may hold several statements.
+    out = converter.do_native_conversion([
+        "create local temporary table t1 (a int) segmented by hash(a) all nodes;\n"
+        "insert into t1 with x as (select 1 a) select a from x"], ctx)[0]
+    assert " ".join(out.split()) == (
+        "create local temporary table t1 (a bigint) %s DISTRIBUTED BY (a); "
+        "insert into t1 with x as (select 1 a) select a from x" % _CLAUSES)
