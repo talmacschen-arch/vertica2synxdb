@@ -1032,8 +1032,10 @@ corpora):**
      lower-case name: the target's `timestampdiff_ss` counts any other value as seconds.
      Units it lacks (quarter, millisecond, ...) are left unconverted.
 
-  Open: upper-case `AS SELECT` without `ON COMMIT` still puts the storage clauses after
-  the query, for temporary and ordinary tables (the match is case-sensitive, as in Java).
+  6. (follow-up PR) `AS SELECT` is now matched in any case. Java matched lower case only,
+     so upper-case `CREATE TABLE ... AS SELECT` got the storage clauses after the query.
+     Open: `AS (SELECT ...)`, `AS WITH ... SELECT` and `AS /*+hint*/ SELECT` still do.
+
   Open: rules emit `oracle.regexp_*`, which needs `create extension orafce`; SynxDB4 does
   not ship orafce yet, so those rewrites are untested on the target. SynxDB4's default
   tablespace is `pg_default`; `dfs_tablespace` in the sample configs is the 3.x name.

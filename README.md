@@ -8,7 +8,7 @@ each module against ported unit tests and the original end-to-end scenario corpu
 
 > Status: **port complete.** All code milestones (M0–M10.1) and the full live-DB
 > end-to-end validation (M11a–M11e) are done and merged. The offline suite is
-> **green (401 passed)**, and every job type — model / data / compare / python /
+> **green (408 passed)**, and every job type — model / data / compare / python /
 > offline — is validated live against **Vertica 25.3** (source) and **SynxDB4
 > 4.5.5** (Apache Cloudberry lineage, target), including the HDFS data path. The
 > only intentionally-skipped item is the Enterprise **4X** (disaggregated) target
