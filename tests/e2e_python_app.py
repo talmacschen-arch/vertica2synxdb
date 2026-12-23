@@ -71,15 +71,16 @@ def hdExcept(name, dates, position, error):
 '''
 
 
-def _connect():
+def connect_target():
     return psycopg2.connect(
         host=os.environ["V2S_DST_HOST"], port=os.environ.get("V2S_DST_PORT", "5432"),
         user=os.environ.get("V2S_DST_USER", "gpadmin"), dbname=os.environ["V2S_DST_DB"],
         password=os.environ["V2S_DST_PWD"])
 
 
-def _convert(work):
-    """Run the python job through the entrypoint; returns the converted script path."""
+def convert(work, sample=_SAMPLE, extra=()):
+    """Run the python job through the entrypoint; returns the converted script path.
+    ``extra`` holds further command line options."""
     cfg_dir = os.path.join(work, "config")
     os.makedirs(cfg_dir)
     for name in ("v2h.json", "columns_list_inhouse.txt"):
@@ -105,13 +106,13 @@ def _convert(work):
     with open(config, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False)
     os.makedirs(os.path.join(work, "in"))
-    shutil.copy(_SAMPLE, os.path.join(work, "in"))
+    shutil.copy(sample, os.path.join(work, "in"))
     rc = entry.main(["--config", config, "--job-type", "python",
                      "--input-folder-python", "in", "--output-folder-python", "out",
-                     "--source-warehouse", "source", "--target-warehouse", "target"])
+                     "--source-warehouse", "source", "--target-warehouse", "target", *extra])
     assert rc == 0, "conversion failed, rc=%s" % rc
     found = [os.path.join(d, n) for d, _s, names in os.walk(work) for n in names
-             if n == "app_sample.py" and os.path.basename(d) != "in"]
+             if n == os.path.basename(sample) and os.path.basename(d) == "out"]
     assert len(found) == 1, "converted script not found: %s" % found
     return found[0]
 
@@ -149,9 +150,9 @@ def _check(cur):
 
 def main():
     work = tempfile.mkdtemp(prefix="v2s_py_e2e_", dir=os.environ.get("V2S_E2E_WORKDIR"))
-    script = _convert(work)
+    script = convert(work)
     print("converted script:", script)
-    conn = _connect()
+    conn = connect_target()
     conn.autocommit = True
     cur = conn.cursor()
     cur.execute("create schema " + _SCHEMA)  # fails if it exists: not ours to drop

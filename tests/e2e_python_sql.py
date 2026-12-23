@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Live differential test of the SQL the python (application migration) job converts.
+
+Every statement below runs as written on Vertica, goes through the python job, and the
+converted form runs on the target; both results must be equal. The statements are put in
+one script and converted through the real entrypoint, so the block scanner is included.
+
+Each entry is ``(sql, options)``. Options:
+
+  check     query to compare after a statement that returns nothing by itself
+  gap       reason why the two sides are known to differ. Reported, does not fail the
+            run; the run also says when such an entry starts to pass
+  expected  rows the target must return. Vertica is not asked: the statement needs a
+            function that only exists at the customer (strcat, strsplit) or on the target
+
+It works in its own schema, ``v2s_py_e2e``, on BOTH sides: created here (the run stops if
+it already exists) and dropped at the end. NOT collected by pytest. Run with the
+``V2S_SRC_*`` / ``V2S_DST_*`` variables of ``e2e_m11.py``::
+
+    python3 tests/e2e_python_sql.py
+"""
+
+import datetime
+import decimal
+import os
+import re
+import sys
+import tempfile
+import warnings
+
+import vertica_python
+
+from e2e_python_app import connect_target, convert
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_CUSTOMER_SCRIPT = os.path.join(_HERE, "fixtures", "python_corpus", "scripts", "python_script",
+                                "sp_dws_ct_vona_call_day.py")
+_SCHEMA = "v2s_py_e2e"
+_VARS = {"ARG_OPTIME": "20230920", "ARG_OPTIME_ISO": "2023-09-20",
+         "ARG_OPTIME_3HDAY": "20230920"}
+
+_ORAFCE = "needs the orafce library, not available on the target yet"
+_NO_RULE = "no conversion rule"
+_TS = "to_timestamp(%s,'yyyy-mm-dd hh24:mi:ss')"
+_TS1, _TS2 = _TS % "ts1", _TS % "ts2"
+
+
+def _setup():
+    yield ("create local temporary table d0 (id int, s varchar(50), t varchar(50), n int, m int, "
+           "f numeric(10,2), ts1 varchar(30), ts2 varchar(30), c1 varchar(14), c2 varchar(14), "
+           "d8 varchar(8), tm timestamp ) on commit preserve rows", {})
+    yield ("insert into d0 values (1,'a,b,c','x1y22',7,2,3.55,'2026-01-31 23:59:50',"
+           "'2026-01-31 13:00:10','20260131235950','20260131130010','20260131',"
+           "'2026-01-31 13:14:15')", {})
+    yield ("insert into d0 values (2,'d,e','a.c',10,2,1.25,'2026-02-01 08:00:00',"
+           "'2026-02-01 07:00:00','20260201080000','20260201070000','20260201',"
+           "'2026-02-01 01:02:03')", {})
+    yield ("insert into d0 values (3,null,'9z',null,4,null,null,null,null,null,'20260301',"
+           "'2026-03-01 00:00:00')", {"check": "select * from d0"})
+
+
+def _functions():
+    for expression in (
+            # current time
+            "to_char((\"sysdate\"() - 1), 'yyyymmdd') = to_char(now() - interval '1 day', 'yyyymmdd')",
+            '"sysdate"() is not null', "sysdate() is not null", "sysdate - 1 < now()",
+            "getdate() - 1 < getdate()", "now() - 1 < now() and now() + 2 > now()",
+            "randomint(10) between 0 and 10",
+            # null handling
+            "zeroifnull(n)", "zeroifnull(abs(n))", "ifnull(s, '-')", "isnull(n, 0)",
+            "nvl(s, 'none')", "null", "decode(n, 7, 'seven', 'other')",
+            # regular expressions
+            "regexp_substr(t, '[0-9]+')", "regexp_substr(t, '[0-9]+', 1, 2)",
+            "regexp_replace(t, '[0-9]+')", "regexp_replace(t, '[0-9]+', '')",
+            "regexp_replace(t, '[0-9]', '#')", "regexp_replace(t, 'x', 'y')",
+            "regexp_replace(s, ',', ';')", r"regexp_replace(t, '([0-9])', '<\1>')",
+            "regexp_like(t, '[0-9]')", "regexp_like(t, 'X', 'i')", "regexp_not_like(t, '[0-9]')",
+            "regexp_count(t, '[0-9]')",
+            # window functions with a default value
+            "lead(s, 1, 0) over(order by id)", "lead(n, 1, 0) over(order by id)",
+            "lag(s, 1, 0) over(order by id)", "lag(n, 1, 0) over(order by id)",
+            # division
+            "n/4", "n/4 as x", "round(n/m, 2)", "round(n/m*100, 2)", "round(n/m/4, 3)",
+            # date arithmetic
+            _TS1 + " + 1", _TS1 + " - 1.5", "to_timestamp(d8,'yyyymmdd') + 1",
+            "to_timestamp(c1,'YYYYMMDDhhmiss')", "'%(ARG_OPTIME_ISO)s'::timestamp - 1",
+            "minute(tm)", "day(tm)",
+            "datediff('day', %s, %s)" % (_TS2, _TS1), "datediff('day', d8::date, date '2026-03-05')",
+            "datediff('second', %s, %s)" % (_TS2, _TS1),
+            "timestampdiff('hour', %s, %s)" % (_TS2, _TS1),
+            "timestampdiff('minute', %s, %s)" % (_TS2, _TS1),
+            "timestampdiff('month', timestamp '2025-01-15', tm)",
+            "timestampdiff('year', timestamp '2024-06-15', tm)",
+            # types
+            "cast(f as number(10,1))", "cast(ts1 as datetime)", "cast(ts1 || '' as datetime)",
+            "cast(f as int)"):
+        yield "select id, %s from d0" % expression, {}
+
+    for unit in ("integer", "int"):  # Vertica returns a garbage number for a null row
+        yield ("select id, cast((%s - %s) second as %s) from d0 where ts1 is not null"
+               % (_TS1, _TS2, unit), {})
+        yield ("select id, cast((to_timestamp(c1,'yyyyMMddhh24miss') - to_timestamp(c2,"
+               "'yyyyMMddhh24miss')) second as %s) from d0 where c1 is not null" % unit, {})
+    yield "select n, m, grouping_id(n, m), count(*) from d0 group by rollup(n, m)", {}
+    yield "select id from d0 where regexp_like(t, '^[0-9]') = 0", {}
+    yield "select id, round(sum(n)/sum(m), 2) from d0 group by id", {}
+    yield "select id from d0 --?? note ??", {}
+    yield "select id from d0 --note??", {}
+
+    one_group = "over(partition by 1 order by id)"
+    yield "select strcat(s using parameters separator=';') %s from d0" % one_group, {
+        "expected": [("a,b,c;d,e",)]}
+    yield "select strcat(nvl(s,'-') || t using parameters separator=';') %s from d0" % one_group, {
+        "expected": [("a,b,cx1y22;d,ea.c;-9z",)]}
+    yield "select strcat(s) %s from d0" % one_group, {"expected": [("a,b,c, d,e",)]}
+    yield "select strcat(s using parameters separator=';') over(partition by 1) from d0 where id=1", {
+        "expected": [("a,b,c",)]}
+    yield "select strcat(s) over(partition by 1) from d0 where id=1", {"expected": [("a,b,c",)]}
+    yield "select id, strcat(s) from d0 where id < 3 group by id", {
+        "expected": [(1, "a,b,c"), (2, "d,e")]}
+    for call in ("strsplit(s)", "strsplit(s using parameters separator=',')", "strsplit(nvl(s,''))"):
+        yield "select id, %s over(partition by id) from d0 where id=2" % call, {
+            "expected": [(2, "d"), (2, "e")]}
+
+    # Known to differ.
+    silent = "wrong result without an error: "
+    for expression, reason in (
+            ("n/m", silent + "integer division"), ("n/4*100", silent + "integer division"),
+            ("cast(n/m as numeric(10,2))", silent + "integer division"),
+            ("regexp_replace(t, '.', 'q')", silent + "pattern taken literally"),
+            ("regexp_replace(t, '$', '!')", silent + "pattern taken literally"),
+            ("week(tm)", silent + "ISO week"), ("week('2026-02-01')", "date_part does not take an untyped literal"),
+            ("timestampdiff('week', timestamp '2026-01-01', tm)", silent + "week boundary"),
+            ("datediff('day', date '1999-12-01', date '1999-12-31')",
+             silent + "timestampdiff_ss on the target replaces dates before 2000"),
+            ("f::numeric(10,2) * 2", "rule adds ::text"),
+            ("regexp_replace(nvl(t,''), '[0-9]+', '')", _ORAFCE),
+            ("regexp_instr(t, '[0-9]')", _ORAFCE),
+            ("tm + 1", _NO_RULE), ("hour(tm)", _NO_RULE), ("d8 = 20260131", _NO_RULE),
+            ("ts1::datetime", _NO_RULE)):
+        yield "select id, %s from d0" % expression, {"gap": reason}
+
+
+def _tables():
+    silent = "wrong result without an error: "
+    a, p = _SCHEMA + ".a", _SCHEMA + ".p"
+    all_a = {"check": "select id, s, n from %s" % a}
+    yield "create table %s (id int, s varchar (20), n int)" % a, {}
+    yield ("insert /*+ direct */ into %s select 1,'x',5 union all select 2,'y',6 "
+           "union all select 3,null,7" % a, all_a)
+    yield "update %s set n = n + 1 where id = 1" % a, all_a
+    yield "delete /*+direct*/ from %s where id = 3" % a, all_a
+    yield "insert into %s (id, s, n) select id+10, null as s, n from %s" % (a, a), all_a
+    yield "comment on table %s is 'hello'" % a, {}
+    yield "comment on column %s.id is 'hello'" % a, {}
+    yield "alter table %s add column extra varchar(10)" % a, all_a
+
+    # The table must exist and hold what the statement asked for.
+    def create(name, rest, **options):
+        table = "%s.%s" % (_SCHEMA, name)
+        return ("create table %s %s" % (table, rest),
+                dict(options, check="select * from %s" % table))
+
+    for number, constraint in enumerate(("primary key (id) disabled", "unique (id) disabled")):
+        yield create("pk%d" % number, "(id int not null, s varchar(20) not null default 'q', "
+                     "constraint c%d %s)" % (number, constraint))
+    yield create("defaults", "(a varchar(5) default 'x', b date default current_date, "
+                 "c timestamp default sysdate, d number(10,2), e datetime)")
+    yield create("nulls", "as select 1 as a, null as b, 'x' as c")
+    unconverted = "clause is not converted for an ordinary table"
+    yield create("seg", "(id int, s varchar(20)) segmented by hash(id) all nodes", gap=unconverted)
+    yield create("seg_sorted", "(id int, s varchar(20)) order by id segmented by hash(id) all nodes "
+                 "ksafe 1", gap=unconverted)
+    yield create("sorted", "(id int, s varchar(20)) order by id, s", gap=unconverted)
+    yield create("unseg", "(id int, s varchar(20)) unsegmented all nodes", gap=unconverted)
+    yield create("seg_as", "as select id, s from %s order by id segmented by hash(id) all nodes" % a,
+                 gap=unconverted)
+    yield create("part_bare", "(id int, statis_date varchar(8) not null) partition by statis_date",
+                 gap="partition column without parentheses is not recognised")
+    yield create("copy", "like %s" % a, gap=_NO_RULE)
+
+    def temp(name, rest, **options):
+        return ("create local temporary table %s %s" % (name, rest),
+                dict(options, check="select * from %s" % name))
+
+    yield temp("tmp_seg", "(id int, s varchar(5)) on commit preserve rows order by id "
+               "segmented by hash(id, s) all nodes ksafe 1")
+    yield temp("tmp_as", "on commit preserve rows as /*+direct*/ select id, s from %s" % a)
+    # The window's own ORDER BY is not the table's sort order.
+    # 27 rows, so that a lost ORDER BY cannot give the right ranking by chance.
+    ranked = ("select q.id, row_number() over(partition by q.m order by q.id desc) rn from (select "
+              "a.id*9+b.id*3+c.id as id, a.m from d0 a cross join d0 b cross join d0 c) q")
+    yield temp("tmp_window", "on commit preserve rows as " + ranked,
+               gap=silent + "ORDER BY of the window is removed")
+    yield create("window_as", "as " + ranked)
+    yield temp("tmp_unseg", "(id int, s varchar(5)) on commit preserve rows unsegmented all nodes",
+               gap=unconverted)
+    yield temp("tmp_delete", "(id int, s varchar(5)) on commit delete rows",
+               gap="storage clause is placed after ON COMMIT")
+
+    # Partitioned table, with the values the shipped partition rule creates.
+    rows = {"check": "select * from %s" % p}
+    yield "create table %s (id int, statis_date varchar(8) not null) partition by (statis_date)" % p, {}
+    yield "insert into %s select 1,'20230920' union all select 2,'20230921'" % p, rows
+    yield ("select * from (select statis_date, row_number() over(partition by statis_date "
+           "order by id) rn from %s) q where rn=1" % p, {})
+    yield "select drop_partition('%s', '%%(ARG_OPTIME)s')" % p, {
+        "expected": [(2, "20230921")], "check": "select * from %s" % p}
+
+
+def _customer_insert():
+    """The INSERT ... SELECT of a real customer script, on generated rows."""
+    with open(_CUSTOMER_SCRIPT, encoding="utf-8") as f:
+        block = next(b for b in re.findall(r"'''(.*?)'''", f.read(), re.S)
+                     if "row_number()over" in b)
+    source, target = _SCHEMA + ".commu", _SCHEMA + ".call_day"
+    block = re.sub(r"\w+\.tb_dws_ct_vona_commu_day\b", source, block)
+    block = re.sub(r"\w+\.tb_dws_ct_vona_call_day\b", target, block)
+
+    inner = re.search(r"FROM \(select(.*?),row_number", block, re.S).group(1)
+    columns = [c.strip() for c in inner.split(",")]
+    numbers = set(re.findall(r"sum\(a\.(\w+)\)", block))
+    result = [c.strip() for c in re.search(r"\((.*?)\)", block, re.S).group(1).split(",")]
+    yield "create table %s (%s)" % (source, ", ".join(
+        "%s %s" % (c, "int" if c in numbers else "varchar(30)") for c in columns)), {}
+    yield "create table %s (%s)" % (target, ", ".join("%s varchar(30)" % c for c in result)), {}
+
+    def value(column, i):
+        if column == "statis_date":
+            return "'20230920'" if i < 9 else "'20230921'"
+        if column == "call_id":
+            return "'call%d'" % (i % 3)
+        if column == "inter_idx":
+            return "'%d'" % i
+        return str(i % 2) if column in numbers else "'%s%d'" % (column[:20], i % 4)
+
+    for i in range(10):
+        yield "insert into %s values (%s)" % (source, ", ".join(value(c, i) for c in columns)), {}
+    yield block.strip().rstrip(";"), {"check": "select * from %s" % target}
+
+
+def _script(statements):
+    return "verticasql = []\n" + "".join(
+        "verticasql.append('''%s ''' %% vars())\n" % sql for sql in statements)
+
+
+def _statements(path):
+    with open(path, encoding="utf-8") as f:
+        blocks = re.findall(r"hdsql\.append\('''(.*?)'''\s*%\s*vars\(\)\)", f.read(), re.S)
+    return [_fill(b) for b in blocks]
+
+
+def _fill(sql):
+    return re.sub(r"%\((\w+)\)s", lambda m: _VARS[m.group(1)], sql)
+
+
+def _convert_statements(statements, extra=()):
+    work = tempfile.mkdtemp(prefix="v2s_py_sql_", dir=os.environ.get("V2S_E2E_WORKDIR"))
+    sample = os.path.join(work, "source", "statements.py")
+    os.makedirs(os.path.dirname(sample))
+    with open(sample, "w", encoding="utf-8") as f:
+        f.write(_script(statements))
+    return _statements(convert(work, sample, extra))
+
+
+def _plain(value):
+    """Drop differences between the two drivers, not between the values."""
+    if isinstance(value, (int, float, decimal.Decimal)):  # bool is an int
+        return round(float(value), 4)
+    if isinstance(value, datetime.datetime):
+        return value.replace(tzinfo=None).isoformat()
+    return value if value is None else str(value)
+
+
+def _run(cur, sql):
+    """Rows (sorted, as neither side promises an order), or the error as text."""
+    try:
+        cur.execute(sql)
+        rows = cur.fetchall() if cur.description else []
+    except Exception as e:  # noqa: BLE001 - two drivers, any error is a result here
+        return "ERROR " + " ".join(str(e).split())[:200]
+    return sorted((tuple(_plain(v) for v in row) for row in rows), key=repr)
+
+
+def _compare(cases, converted, src, dst):
+    """Returns (failures, gaps, gaps that pass now)."""
+    failures, gaps, closed = 0, 0, 0
+    for (sql, options), target_sql in zip(cases, converted):
+        check = options.get("check")
+        dst_rows = _run(dst, target_sql)
+        if "expected" in options:
+            src_rows = sorted((tuple(_plain(v) for v in r) for r in options["expected"]), key=repr)
+        else:
+            src_rows = _run(src, _fill(sql))
+        source_ok = isinstance(src_rows, list)
+        if check and source_ok and isinstance(dst_rows, list):
+            dst_rows = _run(dst, check)
+            if "expected" not in options:
+                src_rows = _run(src, check)
+                source_ok = isinstance(src_rows, list)
+        elif not check and "expected" not in options and source_ok and isinstance(dst_rows, list) \
+                and not re.match(r"\s*(?:select|with)\b", sql, re.I):
+            src_rows = dst_rows = []  # DML: Vertica returns a row count
+        same = source_ok and src_rows == dst_rows
+        gap = options.get("gap")
+        if same:
+            verdict = "GAP CLOSED, remove the mark" if gap else "PASS"
+            closed += bool(gap)
+        elif gap and source_ok:
+            verdict = "GAP (%s)" % gap
+            gaps += 1
+        else:
+            verdict = "FAIL"
+            failures += 1
+        print("  %-6s %s" % (verdict, " ".join(sql.split())[:130]))
+        if not same:
+            print("         converted: %s\n         source:    %s\n         target:    %s" % (
+                " ".join(target_sql.split())[:300], str(src_rows)[:300], str(dst_rows)[:300]))
+    return failures, gaps, closed
+
+
+def _check_truncate_option(dst):
+    """--behavior-option-python-conversion-change-drop-partition: empties the partition
+    and keeps it, also when the partition did not exist before."""
+    table = _SCHEMA + ".p"
+    failures = 0
+    for day in ("20230921", "20230925"):
+        statements = _convert_statements(
+            ["select drop_partition('%s', '%s') " % (table, day)],
+            ["--behavior-option-python-conversion-change-drop-partition", "true"])
+        results = [_run(dst, s) for s in statements]
+        ok = len(results) == 2 and all(isinstance(r, list) for r in results)
+        ok = ok and _run(dst, "select * from %s where statis_date='%s'" % (table, day)) == []
+        ok = ok and _run(dst, "insert into %s values (7,'%s')" % (table, day)) == []
+        failures += not ok
+        print("  %-6s drop_partition as add + truncate, %s %s" % (
+            "PASS" if ok else "FAIL", day, "" if ok else results))
+    return failures
+
+
+def main():
+    warnings.simplefilter("ignore")  # Vertica CE warns about k-safety on every connect
+    cases = [c for part in (_setup, _functions, _tables, _customer_insert) for c in part()]
+    converted = _convert_statements([sql for sql, _options in cases])
+    assert len(converted) == len(cases), "%d statements became %d" % (len(cases), len(converted))
+
+    source = vertica_python.connect(
+        host=os.environ["V2S_SRC_HOST"], port=int(os.environ.get("V2S_SRC_PORT", "5433")),
+        user=os.environ.get("V2S_SRC_USER", "dbadmin"), database=os.environ["V2S_SRC_DB"],
+        password=os.environ["V2S_SRC_PWD"], autocommit=True)
+    target = connect_target()
+    target.autocommit = True
+    src, dst = source.cursor(), target.cursor()
+    created = []
+    try:
+        for cur in (src, dst):
+            cur.execute("create schema " + _SCHEMA)  # fails if it exists: not ours to drop
+            created.append(cur)
+        failures, gaps, closed = _compare(cases, converted, src, dst)
+        failures += _check_truncate_option(dst)
+    finally:
+        for cur in created:
+            cur.execute("drop schema %s cascade" % _SCHEMA)
+        source.close()
+        target.close()
+    print("%s: %d statements, %d failed, %d known gaps, %d gaps closed" % (
+        "FAIL" if failures else "PASS", len(cases), failures, gaps, closed))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1353,3 +1353,7 @@ re-done as a thin FastAPI/Flask service as a separate track.
   `data_dirty_2` is **intermittent**, also on the code before those fixes. The separator
   check samples `limit 3` rows without an order through vertica_python, and fails when
   the sample includes the 0xff row, even for `select-vsql`. Not fixed.
+- **2026-12-24** — python job: `tests/e2e_python_sql.py` runs 133 statements on Vertica and
+  their converted form on SynxDB4 and compares the results: function rules, table DDL, DML,
+  partitions, and the INSERT ... SELECT of a customer script. 26 known differences are
+  listed in the test as `gap`; they are reported and do not fail the run.

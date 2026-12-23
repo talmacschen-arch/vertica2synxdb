@@ -90,4 +90,5 @@ export V2S_DST_HOST=... V2S_DST_PORT=... V2S_DST_USER=... V2S_DST_DB=... V2S_DST
 PYTHONPATH=src python tests/e2e_init_source.py        # build + seed the source tables
 PYTHONPATH=src python tests/e2e_m11.py c1 c2 c3 d e   # run scenario groups
 PYTHONPATH=src python tests/e2e_python_app.py        # convert a python script and run it on the target
+PYTHONPATH=src python tests/e2e_python_sql.py        # compare converted SQL with the original on both databases
 ```
