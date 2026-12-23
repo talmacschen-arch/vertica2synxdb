@@ -430,7 +430,7 @@ ON COMMIT PRESERVE ROWS
     hdsql.append(''' extract(epoch from (to_timestamp(max(a.call_end_time)over(partition by x1.c1,x1.c2),'yyyy-mm-dd hh24:mi:ss')-to_timestamp(min(a.call_begin_time)over(partition by x1.c1,x1.c2),'yyyy-mm-dd hh24:mi:ss'))), ''' % vars())
 
     hdsql.append(''' date_part('minute', to_timestamp(a.call_end_time,'yyyy-mm-dd hh24:mi:ss')) ''' % vars())
-    hdsql.append(''' date_part('week', '20231026') ''' % vars())
+    hdsql.append(''' floor((date_part('doy', ('20231026')::timestamp) + date_part('dow', date_trunc('year', ('20231026')::timestamp)) + 6) / 7) ''' % vars())
 
     hdsql.append(''' round(sum(coalesce(xxx,0)+coalesce(yyy,0))::numeric/3600, 2) ''' % vars())
 

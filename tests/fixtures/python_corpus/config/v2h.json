@@ -267,14 +267,14 @@
     },
     {
       "match-type": "regex",
-      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^']')\\s*,\\s('[^']*')\\s*\\)",
+      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^'\\\\.^$|?*+()\\[\\]{}]')\\s*,\\s('[^']*')\\s*\\)",
       "to": "pg_catalog.replace($1, $2, $3)",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
     {
       "match-type": "regex",
-      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^'][^']+')\\s*,\\s('[^']*')\\s*\\)",
+      "from": "(?i)oracle.regexp_replace\\s*\\(\\s*([\\w\\.]+)\\s*,\\s*('[^']+')\\s*,\\s('[^']*')\\s*\\)",
       "to": "pg_catalog.regexp_replace($1, $2, $3, 'g')",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
@@ -410,6 +410,13 @@
       "check-column-datatype": "false",
       "check-column-datatype-trigger-condition": "bigint",
       "check-column-group-number": "2",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?<!::numeric)(?<=[\\w)\"])(\\s*)/(\\s*)(?=[\\w(%\"])(?!\\d+(?:::numeric|\\.\\d))(?=(?:[^']*'[^']*')*[^']*$)",
+      "to": "*1.0$1/$2",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
@@ -609,8 +616,8 @@
     },
     {
       "match-type": "regex",
-      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:week|ww|wk)\\1(?=\\s*,)",
-      "to": "timestampdiff_ss('week'",
+      "from": "(?i)\\b(?:datediff|timestampdiff)\\s*\\(\\s*('?)(?:week|ww|wk)\\1\\s*,((?:[^(),]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+),((?:[^(),]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+)\\)",
+      "to": "((date_trunc('week', ($3)::timestamp + interval '1 day')::date - date_trunc('week', ($2)::timestamp + interval '1 day')::date) / 7)",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
@@ -705,8 +712,8 @@
     },
     {
       "match-type": "regex",
-      "from": "(?i)([^\\w]+|^)week\\s*\\(",
-      "to": "$1date_part('week', ",
+      "from": "(?i)([^\\w]+|^)week\\s*\\(((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+)\\)",
+      "to": "$1floor((date_part('doy', ($2)::timestamp) + date_part('dow', date_trunc('year', ($2)::timestamp)) + 6) / 7)",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },

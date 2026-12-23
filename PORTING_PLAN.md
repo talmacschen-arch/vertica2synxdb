@@ -1357,3 +1357,13 @@ re-done as a thin FastAPI/Flask service as a separate track.
   their converted form on SynxDB4 and compares the results: function rules, table DDL, DML,
   partitions, and the INSERT ... SELECT of a customer script. 26 known differences are
   listed in the test as `gap`; they are reported and do not fail the run.
+- **2026-12-24** — fixed the conversion gaps that comparison found (not in Java): integer
+  division lost the fraction; `regexp_replace` with a one-character pattern such as `.`
+  replaced the literal character; `week()` and week differences used Monday weeks; the
+  ORDER BY of a window function was removed from `CREATE LOCAL TEMPORARY TABLE ... AS`
+  (wrong ranking, no error); SEGMENTED BY / UNSEGMENTED / ORDER BY on an ordinary table,
+  UNSEGMENTED and ON COMMIT DELETE ROWS on a temporary one, and PARTITION BY without
+  parentheses were rejected by the target. Ten `.expect` files changed accordingly.
+  Still open, as `gap` in the test: `::numeric(10,2)` gets `::text`, functions that need
+  orafce, `timestamp + n`, `hour()`, varchar = number, `::datetime`, CREATE TABLE LIKE,
+  and dates before 2000 in the target's `timestampdiff_ss`.

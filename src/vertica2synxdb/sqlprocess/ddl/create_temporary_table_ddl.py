@@ -3,11 +3,12 @@
 ``CREATE LOCAL TEMPORARY TABLE ... ON COMMIT PRESERVE ROWS ORDER BY ... SEGMENTED BY
 hash(col) ALL NODES``. Simpler than CreateTableDDL: it carries its own SEGMENTED BY
 (no projection round-2 injection needed). convert():
-  - drop ORDER BY (first the ``ORDER BY ... SEGMENTED BY`` form keeping SEGMENTED BY,
-    then any remaining ORDER BY ...)
+  - drop the table's sort order: ``ORDER BY ... SEGMENTED BY`` (keeping SEGMENTED BY),
+    ORDER BY after the column list, and UNSEGMENTED ALL NODES. Java dropped the first
+    ORDER BY anywhere, which could be the one of a window function in AS <query>
   - SEGMENTED BY hash(cols) ALL NODES -> ctx.v4x ? DISTRIBUTED RANDOMLY : DISTRIBUTED
     BY (cols)
-  - compression/tablespace: if ON COMMIT PRESERVE ROWS, compression goes *before* it
+  - compression/tablespace: if ON COMMIT ... ROWS, compression goes *before* it
     and tablespace *after* it (temp-table ordering differs from normal tables);
     else positioned before DISTRIBUTED BY / PARTITION BY, else appended
   - AS SELECT special case, skipped when ON COMMIT already placed the clauses (Java
@@ -18,7 +19,7 @@ hash(col) ALL NODES``. Simpler than CreateTableDDL: it carries its own SEGMENTED
 import re
 
 from .ddl_obj import DDLObj
-from ._regex_util import move_before_as_query, sub_first
+from ._regex_util import move_before_as_query, remove_segmentation, sub_first
 from ...utility import string_utility
 from ..converter import do_datatype_conversion, do_datatype_conversion_v2
 
@@ -26,10 +27,9 @@ _SEGMENTED_BY = re.compile(r"SEGMENTED\s+BY\s+hash\s*\(([^)]+)\)", re.IGNORECASE
 _NAME = re.compile(r"CREATE\s+local\s+temporary\s+TABLE\s+([\w.]+)\s*", re.IGNORECASE)
 _ORDER_BY_TO_SEGMENTED = re.compile(
     r"ORDER\s+BY\s+[\w.,\s]+SEGMENTED\s+BY", re.IGNORECASE)
-_ORDER_BY = re.compile(r"ORDER\s+BY\s+[\w.,\s]+", re.IGNORECASE)
 _SEGMENTED_ALL_NODES = re.compile(
     r"SEGMENTED BY\s+hash\s*\(([^)]+)\)\s+ALL\s+NODES", re.IGNORECASE)
-_ON_COMMIT = re.compile(r"ON\s+COMMIT\s+PRESERVE\s+ROWS", re.IGNORECASE)
+_ON_COMMIT = re.compile(r"ON\s+COMMIT\s+(PRESERVE|DELETE)\s+ROWS", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
 
@@ -60,9 +60,9 @@ class CreateTemporaryTableDDL(DDLObj):
         converted = self.stmt
 
         converted = sub_first(_ORDER_BY_TO_SEGMENTED, "SEGMENTED BY", converted)
-        converted = sub_first(_ORDER_BY, "", converted)
-
-        if self.segmented_by is not None:
+        if self.segmented_by is None:
+            converted, _ = remove_segmentation(converted)
+        else:
             if ctx.v4x:
                 converted = sub_first(_SEGMENTED_ALL_NODES, "DISTRIBUTED RANDOMLY", converted)
             else:
@@ -73,10 +73,11 @@ class CreateTemporaryTableDDL(DDLObj):
         ts = ctx.get_tablespace_clause() or ""
         comp_ts = cc + ts
 
-        if _ON_COMMIT.search(converted):
+        on_commit = _ON_COMMIT.search(converted)
+        if on_commit:
             # temp-table ordering: compression before ON COMMIT, tablespace after
             converted = sub_first(
-                _ON_COMMIT, cc + "\n" + "ON COMMIT PRESERVE ROWS" + "\n" + ts, converted)
+                _ON_COMMIT, cc + "\n" + "ON COMMIT " + on_commit.group(1).upper() + " ROWS" + "\n" + ts, converted)
         elif _DISTRIBUTED_BY.search(converted):
             converted = sub_first(_DISTRIBUTED_BY, comp_ts + "\n" + "DISTRIBUTED BY", converted)
         elif _PARTITION_BY.search(converted):
@@ -85,7 +86,7 @@ class CreateTemporaryTableDDL(DDLObj):
             converted += "\n" + comp_ts
 
         # With ON COMMIT the clauses are already in place, ahead of AS <query>.
-        if not _ON_COMMIT.search(converted):
+        if not on_commit:
             converted = move_before_as_query(comp_ts, converted)
 
         datatype_result = do_datatype_conversion([converted], ctx)

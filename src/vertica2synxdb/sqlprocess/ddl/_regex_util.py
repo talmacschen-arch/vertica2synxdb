@@ -25,6 +25,33 @@ _AS_OTHER_QUERY = re.compile(
     re.IGNORECASE | re.DOTALL)
 
 
+# Where Vertica stores the rows: [ORDER BY cols] SEGMENTED BY hash(cols) ALL NODES or
+# UNSEGMENTED ALL NODES. The ORDER BY is only taken along when it directly precedes them,
+# so the one of a window function or of the query itself stays.
+_SEGMENTATION = re.compile(
+    r"(?:\bORDER\s+BY\s+[\w.,\s]+)?\b(?:SEGMENTED\s+BY\s+hash\s*\((?P<key>[^)]+)\)\s+ALL\s+NODES"
+    r"|UNSEGMENTED\s+ALL\s+NODES)(?:\s+KSAFE\b(?:\s+\d+)?)?", re.IGNORECASE)
+# Sort order of a table defined by its columns; it follows the column list.
+_TABLE_ORDER_BY = re.compile(
+    r"^(?P<head>[^;]*?\)(?:\s*ON\s+COMMIT\s+\w+\s+ROWS)?\s*)ORDER\s+BY\s+[\w.,\s]+?"
+    r"(?=\s*(?:\bPARTITION\b|;|\Z))", re.IGNORECASE)
+
+
+def remove_segmentation(stmt):
+    """Drop Vertica's sort order and segmentation from a CREATE TABLE. Returns the
+    statement and the segmentation key (None if there is none)."""
+    m = _SEGMENTATION.search(stmt)
+    if m:
+        return stmt[:m.start()] + stmt[m.end():], m.group("key")
+    if not is_as_query(stmt):
+        stmt = _TABLE_ORDER_BY.sub(lambda m: m.group("head"), stmt, count=1)
+    return stmt, None
+
+
+def is_as_query(stmt):
+    return bool(_AS_SELECT.search(stmt) or _AS_OTHER_QUERY.search(stmt))
+
+
 def move_before_as_query(clauses, stmt):
     """For CREATE TABLE ... AS <query>: move ``clauses`` from wherever they were added
     to just before AS. Any other statement is returned unchanged."""

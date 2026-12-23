@@ -74,6 +74,8 @@ def _functions():
             "regexp_replace(t, '[0-9]+')", "regexp_replace(t, '[0-9]+', '')",
             "regexp_replace(t, '[0-9]', '#')", "regexp_replace(t, 'x', 'y')",
             "regexp_replace(s, ',', ';')", r"regexp_replace(t, '([0-9])', '<\1>')",
+            "regexp_replace(t, '.', 'q')", "regexp_replace(t, '$', '!')", "regexp_replace(t, '^', '!')",
+            r"regexp_replace(t, '\.', '-')",
             "regexp_like(t, '[0-9]')", "regexp_like(t, 'X', 'i')", "regexp_not_like(t, '[0-9]')",
             "regexp_count(t, '[0-9]')",
             # window functions with a default value
@@ -81,10 +83,16 @@ def _functions():
             "lag(s, 1, 0) over(order by id)", "lag(n, 1, 0) over(order by id)",
             # division
             "n/4", "n/4 as x", "round(n/m, 2)", "round(n/m*100, 2)", "round(n/m/4, 3)",
+            "n/m", "n / m as x", "n/4*100", "-n/m", "(n+m)/(m+1)", "n/m/3", "f/n", "n/nullif(m,0)",
+            "cast(n/m as numeric(10,2))", "case when m=0 then 0 else n/m end",
+            "timestamp '2026-01-01' + (tm - timestamp '2026-01-01')/2",
+            "'a/b' || s", "to_char(tm, 'yyyy/mm/dd')", "n /* a/b */", "n/m, 'c/d'",
             # date arithmetic
             _TS1 + " + 1", _TS1 + " - 1.5", "to_timestamp(d8,'yyyymmdd') + 1",
             "to_timestamp(c1,'YYYYMMDDhhmiss')", "'%(ARG_OPTIME_ISO)s'::timestamp - 1",
-            "minute(tm)", "day(tm)",
+            "minute(tm)", "day(tm)", "week(tm)", "week(d8::date)", "week('2026-02-01')",
+            "timestampdiff('week', timestamp '2026-01-01', tm)",
+            "timestampdiff(week, tm, to_timestamp('20250105','yyyymmdd'))",
             "datediff('day', %s, %s)" % (_TS2, _TS1), "datediff('day', d8::date, date '2026-03-05')",
             "datediff('second', %s, %s)" % (_TS2, _TS1),
             "timestampdiff('hour', %s, %s)" % (_TS2, _TS1),
@@ -101,6 +109,11 @@ def _functions():
                % (_TS1, _TS2, unit), {})
         yield ("select id, cast((to_timestamp(c1,'yyyyMMddhh24miss') - to_timestamp(c2,"
                "'yyyyMMddhh24miss')) second as %s) from d0 where c1 is not null" % unit, {})
+    for year in range(2020, 2029):  # every weekday a year can start on, and leap years
+        yield "select " + ", ".join(
+            "week(date '%d-%s')" % (year, day)
+            for day in ("01-01", "01-04", "01-07", "02-29" if year % 4 == 0 else "02-28", "12-27",
+                        "12-31")), {}
     yield "select n, m, grouping_id(n, m), count(*) from d0 group by rollup(n, m)", {}
     yield "select id from d0 where regexp_like(t, '^[0-9]') = 0", {}
     yield "select id, round(sum(n)/sum(m), 2) from d0 group by id", {}
@@ -125,12 +138,6 @@ def _functions():
     # Known to differ.
     silent = "wrong result without an error: "
     for expression, reason in (
-            ("n/m", silent + "integer division"), ("n/4*100", silent + "integer division"),
-            ("cast(n/m as numeric(10,2))", silent + "integer division"),
-            ("regexp_replace(t, '.', 'q')", silent + "pattern taken literally"),
-            ("regexp_replace(t, '$', '!')", silent + "pattern taken literally"),
-            ("week(tm)", silent + "ISO week"), ("week('2026-02-01')", "date_part does not take an untyped literal"),
-            ("timestampdiff('week', timestamp '2026-01-01', tm)", silent + "week boundary"),
             ("datediff('day', date '1999-12-01', date '1999-12-31')",
              silent + "timestampdiff_ss on the target replaces dates before 2000"),
             ("f::numeric(10,2) * 2", "rule adds ::text"),
@@ -142,7 +149,6 @@ def _functions():
 
 
 def _tables():
-    silent = "wrong result without an error: "
     a, p = _SCHEMA + ".a", _SCHEMA + ".p"
     all_a = {"check": "select id, s, n from %s" % a}
     yield "create table %s (id int, s varchar (20), n int)" % a, {}
@@ -167,16 +173,13 @@ def _tables():
     yield create("defaults", "(a varchar(5) default 'x', b date default current_date, "
                  "c timestamp default sysdate, d number(10,2), e datetime)")
     yield create("nulls", "as select 1 as a, null as b, 'x' as c")
-    unconverted = "clause is not converted for an ordinary table"
-    yield create("seg", "(id int, s varchar(20)) segmented by hash(id) all nodes", gap=unconverted)
+    yield create("seg", "(id int, s varchar(20)) segmented by hash(id) all nodes")
     yield create("seg_sorted", "(id int, s varchar(20)) order by id segmented by hash(id) all nodes "
-                 "ksafe 1", gap=unconverted)
-    yield create("sorted", "(id int, s varchar(20)) order by id, s", gap=unconverted)
-    yield create("unseg", "(id int, s varchar(20)) unsegmented all nodes", gap=unconverted)
-    yield create("seg_as", "as select id, s from %s order by id segmented by hash(id) all nodes" % a,
-                 gap=unconverted)
-    yield create("part_bare", "(id int, statis_date varchar(8) not null) partition by statis_date",
-                 gap="partition column without parentheses is not recognised")
+                 "ksafe 1")
+    yield create("sorted", "(id int, s varchar(20)) order by id, s")
+    yield create("unseg", "(id int, s varchar(20)) unsegmented all nodes")
+    yield create("seg_as", "as select id, s from %s order by id segmented by hash(id) all nodes" % a)
+    yield create("part_bare", "(id int, statis_date varchar(8) not null) partition by statis_date")
     yield create("copy", "like %s" % a, gap=_NO_RULE)
 
     def temp(name, rest, **options):
@@ -190,13 +193,13 @@ def _tables():
     # 27 rows, so that a lost ORDER BY cannot give the right ranking by chance.
     ranked = ("select q.id, row_number() over(partition by q.m order by q.id desc) rn from (select "
               "a.id*9+b.id*3+c.id as id, a.m from d0 a cross join d0 b cross join d0 c) q")
-    yield temp("tmp_window", "on commit preserve rows as " + ranked,
-               gap=silent + "ORDER BY of the window is removed")
+    yield temp("tmp_window", "on commit preserve rows as " + ranked)
     yield create("window_as", "as " + ranked)
-    yield temp("tmp_unseg", "(id int, s varchar(5)) on commit preserve rows unsegmented all nodes",
-               gap=unconverted)
-    yield temp("tmp_delete", "(id int, s varchar(5)) on commit delete rows",
-               gap="storage clause is placed after ON COMMIT")
+    yield create("window_seg", "as %s segmented by hash(id) all nodes" % ranked)
+    yield temp("tmp_window_seg", "on commit preserve rows as %s order by id segmented by hash(id) "
+               "all nodes" % ranked)
+    yield temp("tmp_unseg", "(id int, s varchar(5)) on commit preserve rows unsegmented all nodes")
+    yield temp("tmp_delete", "(id int, s varchar(5)) on commit delete rows")
 
     # Partitioned table, with the values the shipped partition rule creates.
     rows = {"check": "select * from %s" % p}

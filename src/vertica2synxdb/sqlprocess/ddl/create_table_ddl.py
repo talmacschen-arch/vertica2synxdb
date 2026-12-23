@@ -18,9 +18,9 @@ Cloudberry CREATE TABLE. Pure string/regex rewriting (not AST). convert() order:
   10. AS SELECT special case
   11. datatype mapping (M5 do_datatype_conversion / _v2)
 
-segmented_by (the distribution key) is NOT parsed from the CREATE TABLE itself; it
-is injected by do_native_conversion's second round from the matching projection's
-SEGMENTED BY hash(...). partition_by IS parsed here from PARTITION BY (expr).
+segmented_by (the distribution key) comes from the CREATE TABLE's own SEGMENTED BY
+hash(...), as scripts write it (not in Java). EXPORT_OBJECTS puts it on the projection
+instead; do_native_conversion's second round then injects it from there. partition_by IS parsed here from PARTITION BY (expr).
 
 M6 decision 2 (deliberately different from Java): the Java original left inline
 "CONSTRAINT c PRIMARY KEY (col) DISABLED" untouched, which fails on the target
@@ -32,7 +32,7 @@ constraints — so the DISABLED/ENABLED keyword never reaches the target.
 import re
 
 from .ddl_obj import DDLObj
-from ._regex_util import move_before_as_query, sub_first
+from ._regex_util import move_before_as_query, remove_segmentation, sub_first
 from ...utility import string_utility, check_utility, log_utility
 from ..converter import (
     do_datatype_conversion,
@@ -41,6 +41,8 @@ from ..converter import (
 )
 
 _PARTITION_BY_EXPR = re.compile(r"PARTITION\s+BY\s+\((.+?)\)", re.IGNORECASE)
+# PARTITION BY col, without parentheses, at the end of the statement
+_PARTITION_BY_BARE = re.compile(r"(PARTITION\s+BY)\s+([\w.]+)(?=\s*(?:;|\Z))", re.IGNORECASE)
 _CREATE_TABLE_NAME = re.compile(r"CREATE\s+TABLE\s+([\w.]+)\s*", re.IGNORECASE)
 _EXCLUDE_PRIV = re.compile(r"EXCLUDE\s+SCHEMA\s+PRIVILEGES", re.IGNORECASE)
 # Inline PK/UNIQUE constraint incl. the leading comma and trailing DISABLED/ENABLED.
@@ -66,6 +68,11 @@ class CreateTableDDL(DDLObj):
         self.segmented_by = None
 
     def parse(self, stmt):
+        original = stmt
+        stmt, key = remove_segmentation(stmt)
+        if key is not None:
+            self.segmented_by = string_utility.remove_schema_name(key)
+        stmt = _PARTITION_BY_BARE.sub(r"\1 (\2)", stmt)
         super().parse(stmt)
 
         m = _PARTITION_BY_EXPR.search(stmt)
@@ -82,7 +89,7 @@ class CreateTableDDL(DDLObj):
         # SQLConverter.doFunctionConversion's check-column-datatype path
         # (_find_and_process_way2) looks up a column's declared type in these to
         # decide casts like `0::bigint` vs `0::varchar`. Needed by the python job.
-        self.ctx.add_one_create_table_stmt(stmt)
+        self.ctx.add_one_create_table_stmt(original)
 
     def convert(self):
         ctx = self.ctx
