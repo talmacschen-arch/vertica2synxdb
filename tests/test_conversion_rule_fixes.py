@@ -63,6 +63,12 @@ def test_both_shipped_rule_files_are_identical():
     ("a::timestamp - 1::int", "a::timestamp - 1::int"),
     ("a::timestamp - b::timestamp", "a::timestamp - b::timestamp"),
     ("a::timestamp --1 day", "a::timestamp --1 day"),
+    ("a::datetime, b:: DATETIME(0)", "a::timestamp, b::timestamp(0)"),
+    ("a::datetime-1", "a::timestamp - interval '1 day'"),
+    ("a::datetime_x", "a::datetime_x"),
+    ("hour(a), HOUR (b)", "date_part('hour', a), date_part('hour', b)"),
+    ("rush_hour(a), s.hour(a), t.hour, hour", "rush_hour(a), s.hour(a), t.hour, hour"),
+    ("datediff(hour, a, b)", "timestampdiff_ss('hour', a, b)"),
 ])
 def test_function_rewrites(ctx, sql, expected):
     assert _functions(sql, ctx) == expected

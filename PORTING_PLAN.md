@@ -1382,3 +1382,6 @@ re-done as a thin FastAPI/Flask service as a separate track.
   one on a line, and cut off a fraction of a day. This was the only unconverted form of the
   open gaps that the customer samples use. `timestamp column + n`, `hour()`, varchar =
   number, `::datetime` and CREATE TABLE LIKE do not occur in them and stay listed as `gap`.
+- **2026-12-24** — python job: added rules for `hour()` (as for `minute()`: a text argument
+  needs a cast) and `::datetime`. Not used by the customer samples; added on request.
+  Without a rule remain `timestamp column + n`, varchar = number and CREATE TABLE LIKE.
