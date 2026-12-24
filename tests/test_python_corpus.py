@@ -13,12 +13,6 @@ embedded-SQL rewrite stack end to end over all modes:
   drop->add/truncate-partition behaviour option, the ``tablename`` subtype, and
   the manual-python passthrough.
 
-**Opt-in.** The 3694-row map is applied per line via dynamic regex, so the
-heavier scripts take tens of seconds to minutes each — too slow for the default
-unit run. Enable it explicitly:
-
-    V2H_CORPUS=1 pytest tests/test_python_corpus.py -v
-
 The fixtures are committed: the ``dest-pwd`` / ``source-pwd`` / ``metadb-pwd``
 values in ``config/v2h-1.0.0.json`` are redacted to ``REDACTED`` (the conversion
 is offline and never connects), everything else — scripts, schema-table CSVs,
@@ -81,14 +75,6 @@ _SCENARIOS = [
     ("manual", _SP + "-manual_work", "self_test_target", [],
      _SP + "-manual_work.py", _BASE + "/" + _SP + "-manual_work.py.manual.expect"),
 ]
-
-_RUN = os.environ.get("V2H_CORPUS") == "1"
-
-pytestmark = pytest.mark.skipif(
-    not _RUN,
-    reason="set V2H_CORPUS=1 to run the full python corpus regression "
-           "(slow: real 3694-row schema-table map applied per line)",
-)
 
 
 def _read(path):

@@ -20,6 +20,7 @@ Fidelity notes (behaviour is kept identical to the Java original, quirks and all
 """
 
 import re
+from functools import lru_cache
 from typing import List
 
 from ..context import JobContext
@@ -734,6 +735,12 @@ def do_schema_map_conversion_on_python_stmt(stmts: List[str], ctx: JobContext) -
     return converted
 
 
+@lru_cache(maxsize=None)
+def _is_plain_table_name(schema_table_name: str) -> bool:
+    """True if the name, used as a regex, matches only itself (in any letter case)."""
+    return re.fullmatch(r"\w+\.\w+", schema_table_name, re.ASCII) is not None
+
+
 def do_schema_map_conversion_one_stmt_on_python_stmt(stmt: str, ctx: JobContext) -> str:
     schema_table_name_map = (ctx.schema_table_name_map or {}).get(ctx.source_warehouse)
 
@@ -744,7 +751,14 @@ def do_schema_map_conversion_one_stmt_on_python_stmt(stmt: str, ctx: JobContext)
         return stmt
 
     pre_stmt = stmt
+    pre_stmt_lower = pre_stmt.lower()
     for schema_table_name, target_schema in schema_table_name_map.items():
+        # The map has thousands of (lower-case) names and a line holds a few at most.
+        # Two regexes per name and line overflow the cache of ``re``, which then
+        # compiles each of them again for every line.
+        if schema_table_name not in pre_stmt_lower and _is_plain_table_name(schema_table_name):
+            continue
+
         schema = schema_table_name.split(".")[0]
         table = schema_table_name.split(".")[1]
 
@@ -757,6 +771,7 @@ def do_schema_map_conversion_one_stmt_on_python_stmt(stmt: str, ctx: JobContext)
         stmt_new2 = java_regex.replace_all(stmt_new, from2, to2)
 
         pre_stmt = stmt_new2
+        pre_stmt_lower = pre_stmt.lower()
 
     return pre_stmt
 

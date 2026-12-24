@@ -27,7 +27,7 @@ unused. Everything else — scripts, DDL, CSVs, `.expect` — is verbatim.
 
 | Asset group | Covered by | Status |
 |---|---|---|
-| `test_scenario_scripts/python_script/**` | `tests/test_python_corpus.py` (also committed under `fixtures/python_corpus/`) | ✅ 12 modes, byte-exact (opt-in `V2H_CORPUS=1`) |
+| `test_scenario_scripts/python_script/**` | `tests/test_python_corpus.py` (also committed under `fixtures/python_corpus/`) | ✅ 12 modes, byte-exact (default suite) |
 | `test_scenario_scripts/input-model-offline/**` | `tests/test_offline_model_corpus.py` | ✅ 7 variants, byte-exact (default suite) |
 | `testenv_init_script/**`, `output-data-online/**`, `output-model-online/**`, online `*.sh` | — | ⏳ need a live Vertica + SynxDB; rewritten as Python tests at **M11** |
 
