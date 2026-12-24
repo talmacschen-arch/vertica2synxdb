@@ -91,8 +91,10 @@ def _functions():
             _TS1 + " + 1", _TS1 + " - 1.5", "to_timestamp(d8,'yyyymmdd') + 1",
             "to_timestamp(c1,'YYYYMMDDhhmiss')", "'%(ARG_OPTIME_ISO)s'::timestamp - 1",
             "ts1::timestamp >= '%(ARG_OPTIME_ISO)s'::timestamp-89", "ts1::timestamp + 1.5",
+            "ts1::datetime", "ts1::datetime - 1", "hour(ts1::datetime)",
             "d8::timestamp - 1 < '%(ARG_OPTIME)s'::timestamp + 2",
-            "minute(tm)", "day(tm)", "week(tm)", "week(d8::date)", "week('2026-02-01')",
+            "minute(tm)", "hour(tm)", "hour(%s)" % _TS1, "hour(tm - timestamp '2026-01-01 09:00:00')",
+            "day(tm)", "week(tm)", "week(d8::date)", "week('2026-02-01')",
             "timestampdiff('week', timestamp '2026-01-01', tm)",
             "timestampdiff(week, tm, to_timestamp('20250105','yyyymmdd'))",
             "datediff('day', %s, %s)" % (_TS2, _TS1), "datediff('day', d8::date, date '2026-03-05')",
@@ -145,8 +147,7 @@ def _functions():
             ("f::numeric(10,2) * 2", "rule adds ::text"),
             ("regexp_replace(nvl(t,''), '[0-9]+', '')", _ORAFCE),
             ("regexp_instr(t, '[0-9]')", _ORAFCE),
-            ("tm + 1", _NO_RULE), ("hour(tm)", _NO_RULE), ("d8 = 20260131", _NO_RULE),
-            ("ts1::datetime", _NO_RULE)):
+            ("tm + 1", _NO_RULE), ("d8 = 20260131", _NO_RULE)):
         yield "select id, %s from d0" % expression, {"gap": reason}
 
 

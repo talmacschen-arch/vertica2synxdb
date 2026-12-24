@@ -571,6 +571,13 @@
 
     {
       "match-type": "regex",
+      "from": "(?i)::\\s*datetime\\b",
+      "to": "::timestamp",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
       "from": "(?i)(::\\s*timestamp)\\s*([+-])\\s*(\\d+(?:\\.\\d+)?)(?![\\w.]|\\s*(?:[*/%]|::))",
       "to": "$1 $2 interval '$3 day'",
       "scope-file-name": ".*",
@@ -703,6 +710,13 @@
 
 
 
+    {
+      "match-type": "regex",
+      "from": "(?i)(?<![\\w.])hour\\s*\\(",
+      "to": "date_part('hour', ",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
     {
       "match-type": "regex",
       "from": "(?i)minute\\s*\\(",
