@@ -103,6 +103,10 @@ def _functions():
             "timestampdiff('minute', %s, %s)" % (_TS2, _TS1),
             "timestampdiff('month', timestamp '2025-01-15', tm)",
             "timestampdiff('year', timestamp '2024-06-15', tm)",
+            # before 2000, and more seconds than a 32-bit integer holds
+            "datediff('day', date '1999-12-01', date '1999-12-31')",
+            "datediff('month', timestamp '1900-01-01', tm)",
+            "datediff('second', timestamp '1900-01-01', tm)",
             # types
             "cast(f as number(10,1))", "cast(ts1 as datetime)", "cast(ts1 || '' as datetime)",
             "cast(f as int)"):
@@ -140,10 +144,7 @@ def _functions():
             "expected": [(2, "d"), (2, "e")]}
 
     # Known to differ.
-    silent = "wrong result without an error: "
     for expression, reason in (
-            ("datediff('day', date '1999-12-01', date '1999-12-31')",
-             silent + "timestampdiff_ss on the target replaces dates before 2000"),
             ("f::numeric(10,2) * 2", "rule adds ::text"),
             ("regexp_replace(nvl(t,''), '[0-9]+', '')", _ORAFCE),
             ("regexp_instr(t, '[0-9]')", _ORAFCE),
