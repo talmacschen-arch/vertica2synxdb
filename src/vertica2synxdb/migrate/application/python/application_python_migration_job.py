@@ -266,7 +266,8 @@ class ApplicationPythonMigrationJob(Job):
             for path, findings in (
                 (source_path, conversion_check.find_unconverted_sql(
                     source_lines, self._converted_ranges)),
-                (output_path, conversion_check.find_vertica_leftovers(output_lines)))
+                (output_path, conversion_check.find_vertica_leftovers(output_lines)),
+                (output_path, conversion_check.find_numeric_text_order(output_lines)))
             for f in findings]
         for line in report:
             log_utility.print_run_info_f("[WARN] %s\n", line)

@@ -4,8 +4,12 @@ Not in the Java tool. The job only converts SQL written as ``verticasql`` /
 ``verticasql_check`` with a ``'''`` string; anything else used to pass through
 unchanged while the script was reported as PASS. This check lists
 
-  * SQL strings in the source script that were not converted, and
-  * Vertica-only syntax left in the converted script.
+  * SQL strings in the source script that were not converted,
+  * Vertica-only syntax left in the converted script, and
+  * ``::numeric(p,s)::text`` values that are sorted or compared: as text '9.00' is
+    greater than '10.00', so the SQL runs but the result can be wrong. A rule in v2h.json
+    adds the ``::text``. A column alias is followed within one SQL string; ``ORDER BY 2``
+    and tables written by another string are not.
 
 It is a fixed set of patterns and only reports: it never changes the output or the
 job result. SQL assembled from fragments (``"... from " + table``) is recognised only
@@ -13,9 +17,10 @@ if a fragment starts like a statement.
 """
 
 import re
-from typing import List, NamedTuple, Sequence, Tuple
+from typing import List, NamedTuple, Optional, Sequence, Set, Tuple
 
-__all__ = ["Finding", "find_unconverted_sql", "find_vertica_leftovers"]
+__all__ = ["Finding", "find_numeric_text_order", "find_unconverted_sql",
+           "find_vertica_leftovers"]
 
 
 class Finding(NamedTuple):
@@ -57,6 +62,28 @@ _CONNECTION_LEFTOVERS = re.compile(
 
 # Outside string literals and comments.
 _CODE_LEFTOVERS = re.compile(r"\bvertica_python\b|\bverticasql\b", re.IGNORECASE)
+
+# A number that is text on the target, unless it is cast again.
+_NUMERIC_TEXT = re.compile(r"::\s*numeric\s*\([\d\s,]*\)\s*::\s*text\b", re.IGNORECASE)
+_CAST_AGAIN = re.compile(r"\s*::\s*(?!text\b|varchar\b|char\b)", re.IGNORECASE)
+_SQL_STRING = re.compile(r"'[^']*'")
+_QUERY_START = re.compile(
+    r"\s*(?:select|with|insert|create|update|delete|merge)\b", re.IGNORECASE)
+_CLAUSE = re.compile(
+    r"\b(select|from|where|on|having|limit|union|set|values|(?:group|order|partition)\s+by)\b",
+    re.IGNORECASE)
+_COMPARED_RIGHT = re.compile(r"\s*(<=|>=|<>|!=|<|>|=|(?:not\s+)?(?:between|in)\b)", re.IGNORECASE)
+_COMPARED_LEFT = re.compile(
+    r"(<=|>=|<>|!=|<|>|=|\bbetween\b(?:[^;]*\band\b)?)\s*[\w.\"]*\s*$", re.IGNORECASE)
+_ALIAS = re.compile(
+    r"(?:\s+else\s+\S+)?(?:\s+end\b)?\s*"
+    r"(?:\bas\s+\"?(\w+)|\b(?!from\b|end\b|else\b|when\b)([a-z_]\w*)\s*(?=,|\bfrom\b|$))",
+    re.IGNORECASE)
+_ORDERED_CALLS = {"max", "min", "greatest", "least"}
+# Before "(": the value inside is also the value of the whole expression.
+_SAME_VALUE = {"", "coalesce", "nvl", "nvl2", "ifnull", "nullif", "decode", "vt_decode",
+               "distinct", "select", "by", "where", "on", "having", "and", "or", "not",
+               "when", "then", "else", "between"}
 
 
 def _one_line(text: str, limit: int = 80) -> str:
@@ -110,3 +137,105 @@ def find_vertica_leftovers(converted_lines: Sequence[str]) -> List[Finding]:
             scan(_CONNECTION_LEFTOVERS, m.group("body"), m.start("body"))
     scan(_CODE_LEFTOVERS, code, 0)
     return sorted(findings)
+
+
+def _flat(sql: str) -> str:
+    """``sql`` with everything in parentheses blanked."""
+    out, depth = [], 0
+    for ch in sql:
+        depth += ch == "("
+        out.append(" " if depth else ch)
+        depth -= ch == ")" and depth > 0
+    return "".join(out)
+
+
+def _enclosing(sql: str, start: int, end: int) -> Tuple[int, int]:
+    """Bounds of the parentheses, or else of the statement, around ``sql[start:end]``."""
+    depth, lo = 0, start - 1
+    while lo >= 0 and not (depth == 0 and sql[lo] in "(;"):
+        depth += {")": 1, "(": -1}.get(sql[lo], 0)
+        lo -= 1
+    depth, hi = 0, end
+    while hi < len(sql) and not (depth == 0 and sql[hi] in ");"):
+        depth += {"(": 1, ")": -1}.get(sql[hi], 0)
+        hi += 1
+    return lo, hi
+
+
+class _Use(NamedTuple):
+    how: Optional[str]                    # where it is sorted or compared
+    alias: Optional[str]                  # its column alias ...
+    query: Optional[Tuple[int, int]]      # ... and the query that defines it
+
+
+def _use_of(sql: str, start: int, end: int) -> _Use:
+    """Follow the value at ``sql[start:end]`` outwards to the end of its query."""
+    how = None
+    while True:
+        lo, hi = _enclosing(sql, start, end)
+        left, right = _flat(sql[lo + 1:start]), _flat(sql[end:hi])
+        if _CAST_AGAIN.match(right):
+            return _Use(how, None, None)
+        clauses = _CLAUSE.findall(left)
+        clause = " ".join(clauses[-1].lower().split()) if clauses else ""
+        if how is None:
+            compared = _COMPARED_RIGHT.match(right)
+            if compared is None and clause != "set":  # "set a = ..." assigns
+                compared = _COMPARED_LEFT.search(left)
+            if compared:
+                how = "comparison"
+            elif clause == "order by":
+                how = "order by"
+        if lo < 0 or sql[lo] == ";" or _QUERY_START.match(left):
+            m = _ALIAS.match(right) if clause == "select" else None
+            return _Use(how, m and (m.group(1) or m.group(2)), (lo + 1, hi))
+        word = re.search(r"(\w*)\s*$", sql[:lo])
+        name = word.group(1).lower()
+        if name in _ORDERED_CALLS:
+            how = how or name
+        elif name == "in":
+            return _Use(how or "comparison", None, None)
+        elif name not in _SAME_VALUE:
+            return _Use(how, None, None)  # an argument; the result is another value
+        start, end = word.start() if name in _ORDERED_CALLS else lo, hi + 1
+
+
+def _numeric_text_uses(sql: str) -> List[Tuple[int, int, str]]:
+    """(start, end, how) of each sorted or compared numeric text value, or its alias."""
+    sql = _SQL_STRING.sub(lambda s: "'" + re.sub(r"[^\n]", "#", s.group()[1:-1]) + "'", sql)
+    found = []
+    aliases: Set[Tuple[str, Tuple[int, int]]] = set()
+    for m in _NUMERIC_TEXT.finditer(sql):
+        use = _use_of(sql, m.start(), m.end())
+        if use.how:
+            found.append((m.start(), m.end(), use.how))
+        if use.alias and use.query:
+            aliases.add((use.alias.lower(), use.query))
+    for alias, (lo, hi) in aliases:
+        inserted = re.match(r"\s*insert\b", sql[lo:hi], re.IGNORECASE)
+        for m in re.finditer(r"(?<![\w.:])(?:\w+\.)?%s\b(?!\s*[.(])" % re.escape(alias),
+                             sql, re.IGNORECASE):
+            use = _use_of(sql, m.start(), m.end())
+            # In its own query the alias is visible in ORDER BY only; elsewhere there the
+            # name is a source column. After INSERT the type is that of the target column.
+            visible = (use.how == "order by" and use.query == (lo, hi)
+                       if lo <= m.start() < hi else not inserted)
+            if use.how and visible:
+                found.append((m.start(), m.end(), use.how))
+    return sorted(set(found))
+
+
+def find_numeric_text_order(converted_lines: Sequence[str]) -> List[Finding]:
+    """``::numeric(p,s)::text`` values that are sorted or compared as text."""
+    text = "\n".join(converted_lines)
+    findings = []
+    for token in _TOKEN.finditer(text):
+        if token.group("q") is None or not _NUMERIC_TEXT.search(token.group("body")):
+            continue
+        body = _SQL_COMMENT.sub(lambda c: _blank(c.group()), token.group("body"))
+        for start, end, how in _numeric_text_uses(body):
+            findings.append(Finding(
+                _line_at(text, token.start("body") + start),
+                "Number sorted or compared as text (%s)" % how,
+                _one_line(body[max(0, start - 30):end + 20])))
+    return findings

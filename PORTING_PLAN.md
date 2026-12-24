@@ -1394,3 +1394,7 @@ re-done as a thin FastAPI/Flask service as a separate track.
   dates before 2000, and returns bigint, as seconds since 1900 do not fit an integer. It
   equals Vertica `DATEDIFF` on 804 pairs of timestamps from 1900 to 2100 for all 7 units.
   `e2e_python_sql.py` needs this version. The function is not part of this repository.
+- **2026-12-24** — the `::numeric(10,2)` rule keeps adding `::text`: the customer needs it.
+  As text, `max` / `min`, ORDER BY and comparisons give wrong results without an error, so
+  `conversion_check.txt` now lists them ("Number sorted or compared as text"). Report only.
+  Not followed: ORDER BY with a column number, and tables written by another SQL string.

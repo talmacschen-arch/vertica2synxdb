@@ -1,5 +1,6 @@
 """The python job must not silently pass over SQL it did not convert."""
 
+import json
 import os
 
 import pytest
@@ -9,6 +10,7 @@ from vertica2synxdb.migrate.application.python.application_python_migration_job 
     ApplicationPythonMigrationJob,
 )
 from vertica2synxdb.migrate.application.python.conversion_check import (
+    find_numeric_text_order,
     find_unconverted_sql,
     find_vertica_leftovers,
 )
@@ -16,11 +18,11 @@ from vertica2synxdb.migrate.application.python.conversion_check import (
 _SQL = "select a from s.t where b = 1"
 
 
-def _run(tmp_path, scripts):
+def _run(tmp_path, scripts, **over):
     """Convert ``{name: text}``; returns (job result, report lines, ctx)."""
     for name, text in scripts.items():
         _write(_in(tmp_path, name), text)
-    ctx = _ctx(tmp_path)
+    ctx = _ctx(tmp_path, **over)
     ok = ApplicationPythonMigrationJob().do_it(ctx)
     return ok, _read(_out(ctx, "conversion_check.txt")).splitlines(), ctx
 
@@ -120,3 +122,75 @@ def test_leftover_patterns(line, found):
 ])
 def test_clean_or_commented_code_has_no_leftovers(line):
     assert find_vertica_leftovers([line]) == []
+
+
+# "@" is the cast as the rule in v2h.json writes it.
+_CAST = "::numeric(10, 2)::text"
+
+NUMBER_AS_TEXT = [
+    ("select max(f@) from t", "max"),
+    ("select min(coalesce(f@, '0')) from t", "min"),
+    ("select max(case when a > 1 then f@ else '0' end) from t", "max"),
+    ("select greatest(f@, g@) from t", "greatest"),
+    ("select a from t order by f@ desc", "order by"),
+    ("select a from t group by a order by sum(f)@", "order by"),
+    ("select row_number() over (partition by a order by f@ desc) from t", "order by"),
+    ("select a from t where f@ > g@", "comparison"),
+    ("select a from t where (f / g)@ <= '5'", "comparison"),
+    ("select a from t where f@ = '9'", "comparison"),
+    ("select a from t where '9' < f@", "comparison"),
+    ("select a from t where f@ between '1' and '20'", "comparison"),
+    ("select a from t where '5' between '1' and f@", "comparison"),
+    ("select a from t where f@ in ('9', '10')", "comparison"),
+    ("select case when f@ > '5' then 1 end from t", "comparison"),
+    # through a column alias
+    ("select f@ as amt from t order by amt", "order by"),
+    ("select a, f@ amt from t order by a, amt desc", "order by"),
+    ("select max(x.amt) from (select f@ as amt from t) x", "max"),
+    ("with x as (select a, f@ as amt from t) select a from x where amt > '5'", "comparison"),
+    ("select max(amt) from (select case when a = 1 then f@ else '0' end as amt from t) x", "max"),
+    ("create table x as select f@ as amt from t; select max(amt) from x", "max"),
+]
+
+
+@pytest.mark.parametrize("sql,how", NUMBER_AS_TEXT)
+def test_number_sorted_or_compared_as_text_is_reported(sql, how):
+    found = find_numeric_text_order(["import os", "x = '''", sql.replace("@", _CAST), "'''"])
+    assert {(f.line, f.kind) for f in found} == {
+        (3, "Number sorted or compared as text (%s)" % how)}
+
+
+NUMBER_AS_TEXT_OK = [
+    "select a, f@ from t order by a",
+    "select sum(f@), count(f@), length(f@) from t",
+    "select f@ || '%' as rate from t where a > 1 group by a, f@ order by a",
+    "select max(length(f@)) from t",
+    "select max(f@::float) from t",
+    "select max((f@)::numeric) from t",
+    "select max(cast(f@ as float)) from t",
+    "select max(f::numeric(10, 2)) from t",
+    "update t set c = f@ where a = 1",
+    "insert into x select f@ as amt from t; select max(amt) from x",   # type of x.amt
+    "select max(amt)@ as amt from t where amt > 1 group by a",         # source column
+    "select a -- order by f@",
+    "select 'order by f@' from t",
+]
+
+
+@pytest.mark.parametrize("sql", NUMBER_AS_TEXT_OK)
+def test_number_as_text_that_is_not_sorted_is_ignored(sql):
+    assert find_numeric_text_order(["x = '''%s'''" % sql.replace("@", _CAST)]) == []
+
+
+def test_number_sorted_as_text_is_reported_by_the_job(tmp_path):
+    config = os.path.join(os.path.dirname(__file__), "fixtures", "python_corpus", "config")
+    with open(os.path.join(config, "v2h.json"), encoding="utf-8") as f:
+        rules = json.load(f)["sql-function"]
+    ok, report, ctx = _run(tmp_path, {
+        "s.py": "import os\nverticasql = '''select max(f::numeric(10,2)) from s.t'''\n"},
+        sql_functions=rules)
+    assert ok is True
+    assert len(report) == 1
+    line = int(report[0].split("s.py:")[1].split(":")[0])
+    assert "Number sorted or compared as text (max): " in report[0]
+    assert "max(f" + _CAST in _read(_out(ctx, "s.py")).splitlines()[line - 1]
