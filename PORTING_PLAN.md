@@ -1377,3 +1377,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
   per map row, more than the cache of `re` holds, so they were compiled again for each
   line. Rows whose name does not occur in the line are now skipped; the output is the same.
   The corpus regression takes 3 seconds and runs by default; `V2H_CORPUS` is gone.
+- **2026-12-24** — python job: `<anything>::timestamp + n` / `- n` is converted to an
+  interval. The rule used to require the variable `ARG_OPTIME_ISO`, converted only the last
+  one on a line, and cut off a fraction of a day. This was the only unconverted form of the
+  open gaps that the customer samples use. `timestamp column + n`, `hour()`, varchar =
+  number, `::datetime` and CREATE TABLE LIKE do not occur in them and stay listed as `gap`.

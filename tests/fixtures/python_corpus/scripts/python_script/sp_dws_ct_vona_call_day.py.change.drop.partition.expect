@@ -464,9 +464,9 @@ ON COMMIT PRESERVE ROWS
         row_tab,
          unnest(string_to_array(replace(code, 'zz', ','), ','))  code ''' % vars())
 
-    hdsql.append('''  select a.acpt_time::timestamp>='%(ARG_OPTIME_ISO)s'::timestamp - interval '89 day'  ''' % vars())
+    hdsql.append(''' select a.acpt_time::timestamp>='%(ARG_OPTIME_ISO)s'::timestamp - interval '89 day' ''' % vars())
 
-    hdsql.append(''' select a.acpt_time::timestamp>='%(ARG_OPTIME_HOUR)s'::timestamp-89 ''' % vars())
+    hdsql.append(''' select a.acpt_time::timestamp>='%(ARG_OPTIME_HOUR)s'::timestamp - interval '89 day' ''' % vars())
 
     hdsql.append(''' select round(a.agent_no2::numeric/a.agent_bo2*100,2.0)::numeric(20,2)) ''' % vars())
     hdsql.append(''' select round(sum(a.agent_no2)::numeric/sum(a.agent_bo2)*100,2.0)::numeric(20,2)) ''' % vars())

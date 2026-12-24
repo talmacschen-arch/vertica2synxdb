@@ -90,6 +90,8 @@ def _functions():
             # date arithmetic
             _TS1 + " + 1", _TS1 + " - 1.5", "to_timestamp(d8,'yyyymmdd') + 1",
             "to_timestamp(c1,'YYYYMMDDhhmiss')", "'%(ARG_OPTIME_ISO)s'::timestamp - 1",
+            "ts1::timestamp >= '%(ARG_OPTIME_ISO)s'::timestamp-89", "ts1::timestamp + 1.5",
+            "d8::timestamp - 1 < '%(ARG_OPTIME)s'::timestamp + 2",
             "minute(tm)", "day(tm)", "week(tm)", "week(d8::date)", "week('2026-02-01')",
             "timestampdiff('week', timestamp '2026-01-01', tm)",
             "timestampdiff(week, tm, to_timestamp('20250105','yyyymmdd'))",
