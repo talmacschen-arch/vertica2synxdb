@@ -1367,3 +1367,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
   Still open, as `gap` in the test: `::numeric(10,2)` gets `::text`, functions that need
   orafce, `timestamp + n`, `hour()`, varchar = number, `::datetime`, CREATE TABLE LIKE,
   and dates before 2000 in the target's `timestampdiff_ss`.
+- **2026-12-24** — data job: the separator check no longer fails on a sampled row that is
+  not valid UTF-8. The sample is now decoded with `replace`, as JDBC `getString` does; the
+  data read itself is unchanged and still strict. This was the cause of the intermittent
+  `data_dirty_2`, which now samples the whole table so that it always covers this case.
+  All five `c3` scenarios pass on SynxDB4, `data_dirty_2` three times in a row.

@@ -1105,6 +1105,9 @@ def scenario_data_dirty_2(config):
 
     Baselines captured live on SynxDB4 4.5.5-rc.4 (not pre-assumed)."""
     t = _T_DIRTY2
+    # The separator check samples rows in no fixed order. Sample the whole table, so
+    # that the 0xff row is always in the sample and not only in some runs.
+    sample_all = ["--column-value-separator-auto-adjust-sample-row-limit", "100"]
     steps = [
         _dirty_model_step(t),
         ("data default (0x00/0xff -> must FAIL)",
@@ -1122,12 +1125,12 @@ def scenario_data_dirty_2(config):
          ["--job-type", "compare", "--include-table", t], False),
         ("data pipe select-vsql LATIN1 (-> PASS)",
          ["--job-type", "data", "--include-table", t, "--column-value-separator", "|",
-          "--data-migration-way", "select-vsql", "--extable-create-encoding", "LATIN1"], True),
+          "--data-migration-way", "select-vsql", "--extable-create-encoding", "LATIN1"] + sample_all, True),
         ("compare vsql-LATIN1", ["--job-type", "compare", "--include-table", t], True),
         ("data pipe select-vsql copy-from LATIN1 (-> PASS)",
          ["--job-type", "data", "--include-table", t, "--column-value-separator", "|",
           "--data-migration-way", "select-vsql", "--load-with-copy-from", "true",
-          "--extable-create-encoding", "LATIN1"], True),
+          "--extable-create-encoding", "LATIN1"] + sample_all, True),
         ("compare vsql-copy-from-LATIN1", ["--job-type", "compare", "--include-table", t], True),
     ]
     for label, extra, expect in steps:
