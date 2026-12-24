@@ -1390,3 +1390,7 @@ re-done as a thin FastAPI/Flask service as a separate track.
   select-fetch, a data split, a gpfdist that serves the data directory itself, and a wrong
   path, which must fail), and the URL in the default suite. No product change was needed.
   Case 6_3, behind nginx, is not ported.
+- **2026-12-24** — `timestampdiff_ss` on the test target was replaced: it no longer changes
+  dates before 2000, and returns bigint, as seconds since 1900 do not fit an integer. It
+  equals Vertica `DATEDIFF` on 804 pairs of timestamps from 1900 to 2100 for all 7 units.
+  `e2e_python_sql.py` needs this version. The function is not part of this repository.
