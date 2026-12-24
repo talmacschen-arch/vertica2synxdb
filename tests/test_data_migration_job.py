@@ -569,6 +569,35 @@ def test_load_with_gpfdist_hdfs_builds_datalake_fdw_foreign_table(monkeypatch):
     assert not any("drop external table if exists s.t_ext_sv_0" in s for s in exec_sqls)
 
 
+@pytest.mark.parametrize("ext_path, url", [
+    ("shared", "gpfdist://gp1:8081/shared//s.t/None-None/split-0/*"),   # gpfdist serves /srv
+    (None, "gpfdist://gp1:8081///s.t/None-None/split-0/*"),             # it serves /srv/shared
+])
+def test_load_with_separate_gpfdist(monkeypatch, ext_path, url):
+    # A gpfdist that is already running is used: its address, a path relative to its
+    # data directory, and no gpfdist of our own.
+    ctx = _ctx_online()
+    ctx.use_separate_gpfdist = True
+    ctx.separate_gpfdist_data_dir = "/srv/shared"
+    ctx.separate_gpfdist_host, ctx.separate_gpfdist_port = "gp1", 8081
+    ctx.separate_gpfdist_ext_table_path = ext_path
+    ctx.check_rowcount_after_insert = False
+
+    exec_sqls = []
+    monkeypatch.setattr(executor, "execute_new",
+                        lambda ctx, loc, sql: exec_sqls.append(sql) or 1)
+    monkeypatch.setattr(DataMigrationJob, "_find_available_port_and_start",
+                        lambda *a: pytest.fail("started a gpfdist"))
+
+    n = DataMigrationJob()._load_with_gpfdist(
+        ctx, "s.t", None, "/srv/shared/s.t/None-None/split-0", _table_meta_c1c2(),
+        "select count(*) from s.t", None, 0, "s.t", "|")
+
+    assert n == 1
+    create = [s for s in exec_sqls if "create external table" in s][0]
+    assert "location ('%s')" % url in create
+
+
 def test_ensure_datalake_fdw_objects_builds_setup_ddl(monkeypatch):
     # The one-time setup creates the extension, wrapper (if absent), server and user
     # mapping with the server options from ctx (RPC port, auth, rpc protection).
