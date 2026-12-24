@@ -571,8 +571,8 @@
 
     {
       "match-type": "regex",
-      "from": "(.*ARG_OPTIME_ISO.*::timestamp)\\s*([+|-])\\s*(\\d+)",
-      "to": " $1 $2 interval '$3 day' ",
+      "from": "(?i)(::\\s*timestamp)\\s*([+-])\\s*(\\d+(?:\\.\\d+)?)(?![\\w.]|\\s*(?:[*/%]|::))",
+      "to": "$1 $2 interval '$3 day'",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },

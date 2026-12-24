@@ -53,6 +53,16 @@ def test_both_shipped_rule_files_are_identical():
     ("select zeroifnull(a), zeroifnull(b)", "select coalesce(a, 0), coalesce(b, 0)"),
     ("select ifnull(a, 1), isnull(b, 2)", "select coalesce(a, 1), coalesce(b, 2)"),
     ("select t.c from t where(ifnull(a, 1))=1", "select t.c from t where(coalesce(a, 1))=1"),
+    # a number of days added to a timestamp cast, for any variable or column
+    ("a>='%(ARG_OPTIME_HOUR)s'::timestamp-89", "a>='%(ARG_OPTIME_HOUR)s'::timestamp - interval '89 day'"),
+    ("'%(ARG_OPTIME_ISO)s'::timestamp - 1 and b", "'%(ARG_OPTIME_ISO)s'::timestamp - interval '1 day' and b"),
+    ("(a::timestamp-1, b::TIMESTAMP + 1.5)",
+     "(a::timestamp - interval '1 day', b::TIMESTAMP + interval '1.5 day')"),
+    # not a plain number of days
+    ("a::timestamp - 2*b", "a::timestamp - 2*b"),
+    ("a::timestamp - 1::int", "a::timestamp - 1::int"),
+    ("a::timestamp - b::timestamp", "a::timestamp - b::timestamp"),
+    ("a::timestamp --1 day", "a::timestamp --1 day"),
 ])
 def test_function_rewrites(ctx, sql, expected):
     assert _functions(sql, ctx) == expected
