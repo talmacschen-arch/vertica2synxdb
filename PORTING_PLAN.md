@@ -1385,3 +1385,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
 - **2026-12-24** — python job: added rules for `hour()` (as for `minute()`: a text argument
   needs a cast) and `::datetime`. Not used by the customer samples; added on request.
   Without a rule remain `timestamp column + n`, varchar = number and CREATE TABLE LIKE.
+- **2026-12-24** — `separate-gpfdist` is tested: `separate_gpfdist` in the `c2` group of
+  `e2e_m11.py` (cases 6_1 and 6_2 of the Java `run_e2e_data_test_diff_parameters.sh`, plus
+  select-fetch, a data split, a gpfdist that serves the data directory itself, and a wrong
+  path, which must fail), and the URL in the default suite. No product change was needed.
+  Case 6_3, behind nginx, is not ported.

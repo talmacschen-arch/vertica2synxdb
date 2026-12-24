@@ -36,9 +36,12 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
@@ -855,7 +858,103 @@ def scenario_data_split(config):
     return _model_once_then_runs(config, _T_SPLIT, runs)
 
 
-_C2 = ["data_batch_size", "data_separator", "data_extra_where", "data_split"]
+@contextlib.contextmanager
+def _own_gpfdist(serve_dir, log):
+    """A gpfdist that the tool did not start, serving ``serve_dir``. Yields (process, port)."""
+    with socket.socket() as s:                   # the tool itself uses 20000-20100
+        s.bind(("", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen(["gpfdist", "-d", serve_dir, "-p", str(port), "-l", log],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(50):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            if proc.poll() is not None:
+                raise RuntimeError("gpfdist did not start, see %s" % log)
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("gpfdist does not listen on port %d" % port)
+        yield proc, port
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def scenario_separate_gpfdist(config):
+    """Port of cases 6_1 and 6_2 of run_e2e_data_test_diff_parameters.sh: the files go
+    to the directory of a gpfdist that is already running, and the tool starts none.
+
+    Beyond the Java cases: select-fetch, a data split (one external table per part), and
+    both forms of the URL, with gpfdist serving the data directory itself or a parent of
+    it (``separate-gpfdist-external-table-path``). Case 6_3 is 6_2 behind nginx; it only
+    differs in the port and is not ported."""
+    if _model(config, _T_SPLIT, "self_test_target", "--drop-before-create", "true") != 0:
+        return 1
+
+    root = os.path.join(_WORK, "separate_gpfdist")
+    if os.path.isdir(root):
+        shutil.rmtree(root)
+    data_dir = os.path.join(root, "v2s_data")
+    os.makedirs(data_dir)
+    host = os.environ.get("VT2HD_CONTAINER_HOST_IP") or socket.gethostbyname(socket.gethostname())
+    period = ["--include-table", _T_SPLIT, "--stat-column", "statis_date",
+              "--stat-column-value", "20231122"]
+
+    def check(label, cfg, port, url_path, way, extra=(), parts=1):
+        print("\n-- separate gpfdist: %s" % label)
+        rc, out = _run_capture(cfg, ["--job-type", "data", *period,
+                                     "--data-migration-way", way, *extra], "self_test_target")
+        # The table directory follows the served one; "//" as in the Java tool.
+        prefix = "gpfdist://%s:%d/%s//%s/" % (host, port, url_path, _T_SPLIT)
+        urls = {u for u in re.findall(r"gpfdist://[^']+", out) if u.startswith(prefix)}
+        # The tool removes the files after loading them.
+        left = [f for _, _, names in os.walk(data_dir) for f in names]
+        ok = rc == 0 and len(urls) >= parts and not left
+        print("  -> %s: rc=%d, locations=%d (want >= %d), files left=%d: result [%s]"
+              % (label, rc, len(urls), parts, len(left), "pass" if ok else "fail"))
+        if not ok or _check_message(out, [], ["start gpfdist with command"]) != 0:
+            return 1
+        return _run_expect(config, label + " compare", ["--job-type", "compare", *period], True)
+
+    def flags(port, url_path=""):
+        return ["--use-separate-gpfdist", "true", "--separate-gpfdist-datadir", data_dir,
+                "--separate-gpfdist-host", host, "--separate-gpfdist-port", str(port),
+                "--separate-gpfdist-external-table-path", url_path]
+
+    with _own_gpfdist(root, os.path.join(root, "parent.log")) as (proc, port):
+        # As in Java, from the config file. It must be next to the files it refers to.
+        with open(config, encoding="utf-8") as f:
+            cfg = json.load(f)
+        cfg.update({"use-separate-gpfdist": "true", "separate-gpfdist-datadir": data_dir,
+                    "separate-gpfdist-host": host, "separate-gpfdist-port": str(port),
+                    "separate-gpfdist-external-table-path": "v2s_data"})
+        separate_config = os.path.join(os.path.dirname(config), "v2h-separate-gpfdist.json")
+        with open(separate_config, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+        for way in ("select-together", "select-vsql", "select-fetch"):
+            if check("config file, " + way, separate_config, port, "v2s_data", way) != 0:
+                return 1
+        if check("command line, data split", config, port, "v2s_data", "select-together",
+                 flags(port, "v2s_data") + ["--data-split-column", "c3"], parts=2) != 0:
+            return 1
+        # A path gpfdist does not serve must fail the job, not load nothing.
+        if _run_expect(config, "wrong external table path (-> must FAIL)",
+                       ["--job-type", "data", *period, *flags(port, "no_such_dir")], False) != 0:
+            return 1
+        if proc.poll() is not None:
+            print("  -> the separate gpfdist was stopped: result [fail]")
+            return 1
+
+    with _own_gpfdist(data_dir, os.path.join(root, "data.log")) as (proc, port):
+        return check("command line, gpfdist serves the data dir", config, port, "",
+                     "select-together", flags(port))
+
+
+_C2 = ["data_batch_size", "data_separator", "data_extra_where", "data_split",
+       "separate_gpfdist"]
 
 
 def scenario_c2(config):
@@ -1887,6 +1986,7 @@ SCENARIOS = {
     "data_separator": scenario_data_separator,
     "data_extra_where": scenario_data_extra_where,
     "data_split": scenario_data_split,
+    "separate_gpfdist": scenario_separate_gpfdist,
     "c2": scenario_c2,
     "model_statis_date": scenario_model_statis_date,
     "model_statis_month": scenario_model_statis_month,
