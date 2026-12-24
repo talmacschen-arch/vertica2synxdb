@@ -114,6 +114,40 @@ def test_schema_map_on_python_stmt_unknown_warehouse_untouched():
     assert out == ["select * from csap.tbl x"]
 
 
+def _map_ctx(names):
+    ctx = _ctx()
+    ctx.do_schema_map_of_script = "true"
+    ctx.source_warehouse = "WH1"
+    ctx.schema_table_name_map = {"WH1": names}
+    return ctx
+
+
+def test_schema_map_on_python_stmt_only_tries_names_in_the_line(monkeypatch):
+    # The real map has 3694 names. Trying each of them on each line took minutes.
+    names = {"csap.tbl_%d" % i: "newschema" for i in range(1000)}
+    calls = []
+    replace_all = converter.java_regex.replace_all
+    monkeypatch.setattr(converter.java_regex, "replace_all",
+                        lambda *a, **k: calls.append(a) or replace_all(*a, **k))
+    out = converter.do_schema_map_conversion_on_python_stmt(
+        ["x = 1", "from CSAP.Tbl_999 a"], _map_ctx(names))
+    assert out == ["x = 1", "from newschema.Tbl_999 a"]
+    # tbl_9, tbl_99 and tbl_999 occur in the line, with two regexes each
+    assert len(calls) == 6
+
+
+def test_schema_map_on_python_stmt_applies_a_rule_to_the_result_of_another():
+    ctx = _map_ctx({"csap.tbl": "mid", "mid.tbl": "last"})
+    assert converter.do_schema_map_conversion_on_python_stmt(
+        ["from csap.tbl a"], ctx) == ["from last.tbl a"]
+
+
+def test_schema_map_on_python_stmt_name_with_regex_characters():
+    ctx = _map_ctx({"csap.tbl_[0-9]+x": "newschema"})
+    assert converter.do_schema_map_conversion_on_python_stmt(
+        ["from csap.tbl_12x a"], ctx) == ["from newschema.tbl_12x a"]
+
+
 # --- do_python_element_conversion ---------------------------------------------
 
 def _dsn_elements():

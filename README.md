@@ -67,12 +67,8 @@ PYTHONPATH=src python -m pytest -q
 This is the correctness oracle: ~480 tests, including byte-exact regressions of
 the model-DDL and python-script conversion against the original Java tool's
 `.expect` fixtures (corrected where the Java output was not valid target SQL, see
-`tests/test_conversion_rule_fixes.py`). The heavy full-corpus run (the real 3694-row schema-table map
-over every customer script) is opt-in:
-
-```bash
-V2H_CORPUS=1 PYTHONPATH=src python -m pytest tests/test_python_corpus.py -q
-```
+`tests/test_conversion_rule_fixes.py`). This includes the full corpus run (the real
+3694-row schema-table map over every customer script).
 
 ### Live end-to-end (opt-in — needs real source + target)
 

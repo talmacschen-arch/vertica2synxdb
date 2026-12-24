@@ -1372,3 +1372,8 @@ re-done as a thin FastAPI/Flask service as a separate track.
   data read itself is unchanged and still strict. This was the cause of the intermittent
   `data_dirty_2`, which now samples the whole table so that it always covers this case.
   All five `c3` scenarios pass on SynxDB4, `data_dirty_2` three times in a row.
+- **2026-12-24** — python job: conversion with the 3694-row schema-table map takes under a
+  second per sample script instead of minutes. Every line was matched against two regexes
+  per map row, more than the cache of `re` holds, so they were compiled again for each
+  line. Rows whose name does not occur in the line are now skipped; the output is the same.
+  The corpus regression takes 3 seconds and runs by default; `V2H_CORPUS` is gone.
