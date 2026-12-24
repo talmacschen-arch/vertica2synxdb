@@ -338,6 +338,28 @@ def test_adjust_separator_keeps_when_ok(monkeypatch):
     assert ctx.get_column_value_separator() == "|"
 
 
+class DecodingCursor(FakeCursor):
+    """Decodes raw bytes on fetch the way vertica_python does: strict by default."""
+    unicode_error = "strict"
+
+    def fetchall(self):
+        return [tuple(v.decode("utf-8", self.unicode_error) for v in row) for row in self._rows]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (b"a\xffb", "|"),       # no conflict: the separator stays
+    (b"a\xff|b", "~"),      # a separator next to the bad byte is still seen
+    (b"a\xe4|b", "~"),      # also after a truncated multi-byte character
+])
+def test_adjust_separator_sample_with_invalid_utf8(raw, expected):
+    ctx = _ctx_online()
+    ctx.column_value_separator = "|"
+    ctx.column_value_separator_auto_adjust = True
+    cur = DecodingCursor(rows=[(raw, b"c")], description=[("x", 9, 0, 0, None, None, True)] * 2)
+    DataMigrationJob()._adjust_separator(ctx, "s.t", "|", "sql", cur)
+    assert ctx.get_column_value_separator() == expected
+
+
 # --------------------------------------------------------------------------- #
 # start_gpfdist                                                                #
 # --------------------------------------------------------------------------- #

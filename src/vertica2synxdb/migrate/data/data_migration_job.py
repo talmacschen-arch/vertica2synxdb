@@ -836,6 +836,9 @@ class DataMigrationJob(Job):
             "Table [%s], check sample [%d] row data, to see if current column value separator [%s] is ok. \n",
             include_table, ctx.get_column_value_separator_auto_adjust_sample_row_limit(), column_value_separator)
         log_utility.print_run_info_f("execute sql [%s] at [%s] \n", data_sample_sql, self._src_at(ctx))
+        # The sample is only searched for separators and never written, so a byte that is
+        # not valid UTF-8 must not fail the job. JDBC getString replaces it as well.
+        src_cur.unicode_error = "replace"
         src_cur.execute(data_sample_sql)
         description = src_cur.description
         col_count = len(description)
