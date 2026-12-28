@@ -69,27 +69,45 @@ CREATE OR REPLACE FUNCTION public.nvl2(anyelement, anycompatible, anycompatible)
 
 CREATE OR REPLACE FUNCTION public.instr(text, text) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ select strpos($1, $2) $$;
 -- A negative start counts from the end and searches backwards; the match must end there or before.
-CREATE OR REPLACE FUNCTION public.instr(str text, sub text, start integer) RETURNS integer
+-- Matches may overlap.
+CREATE OR REPLACE FUNCTION public.instr(p_str varchar, p_substr varchar, p_start integer, p_occurrence integer) RETURNS integer
  LANGUAGE plpgsql IMMUTABLE STRICT AS $$
 DECLARE
   pos integer;
+  found_at integer;
+  remaining integer := p_occurrence;
 BEGIN
-  IF start = 0 THEN
+  IF p_start = 0 THEN
     RAISE EXCEPTION 'Start position cannot be 0';
-  ELSIF start > length(str) + 1 THEN
+  ELSIF p_occurrence < 1 THEN
+    RAISE EXCEPTION 'Occurrence number must be > 0';
+  ELSIF p_start > 0 THEN
+    pos := p_start;
+    WHILE pos <= length(p_str) + 1 LOOP
+      found_at := strpos(substr(p_str, pos), p_substr);
+      IF found_at = 0 THEN
+        RETURN 0;
+      END IF;
+      pos := pos + found_at;
+      remaining := remaining - 1;
+      IF remaining = 0 THEN
+        RETURN pos - 1;
+      END IF;
+    END LOOP;
     RETURN 0;
-  ELSIF start > 0 THEN
-    pos := strpos(substr(str, start), sub);
-    RETURN CASE WHEN pos = 0 THEN 0 ELSE pos + start - 1 END;
   END IF;
-  FOR pos IN REVERSE length(str) + start + 1 - greatest(length(sub) - 1, 0) .. 1 LOOP
-    IF substr(str, pos, length(sub)) = sub THEN
-      RETURN pos;
+  FOR pos IN REVERSE length(p_str) + p_start + 1 - greatest(length(p_substr) - 1, 0) .. 1 LOOP
+    IF substr(p_str, pos, length(p_substr)) = p_substr THEN
+      remaining := remaining - 1;
+      IF remaining = 0 THEN
+        RETURN pos;
+      END IF;
     END IF;
   END LOOP;
   RETURN 0;
 END
 $$;
+CREATE OR REPLACE FUNCTION public.instr(str text, sub text, start integer) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ select public.instr($1::varchar, $2::varchar, $3, 1) $$;
 
 -- An unknown date part fails: its text is cast to an integer.
 -- Months are added as in Vertica: from the last day of a month to the last day of a month.
