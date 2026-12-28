@@ -1404,9 +1404,13 @@ re-done as a thin FastAPI/Flask service as a separate track.
   rewrite, 1 differs between the engines). `sum(varchar)` does not fail but
   returns a wrong value: null as soon as one input is null. No product
   change.
-- **2026-12-28** — functions were added to the test target (not part of this repository), which
+- **2026-12-28** — functions were added to the test target (`sql/vertica_compat_functions.sql`), which
   closes 22 of these gaps: `timestampadd`, `avg(varchar)`, and more argument types for
   `to_char`, `trunc`, `nvl`, `nvl2`, `instr` and `isutf8`. `sum(varchar)` was corrected: it
   skips nulls. About 11,800 values equal the result on Vertica. `e2e_python_sql.py` needs these
   functions. New known gap: the older `instr` with four arguments returns a position that is
   too high when the start is above 1.
+- **2026-12-28** — CI: `.github/workflows/tests.yml` runs `pytest` on every pull request, with
+  a PostgreSQL 14 server for `tests/test_compat_functions.py` (498 results recorded on
+  Vertica). The `e2e_*` tests need the real databases and are not part of CI: run them before
+  every pull request that fixes or adds something.
