@@ -245,7 +245,8 @@ report lists, by file and line, SQL strings that were *not* converted (`"""` or
 `f'''` strings, other variable names, `verticasql +=`, direct `cursor.execute(...)`),
 Vertica-only syntax still present in the converted scripts, and comparisons or calculations
 that mix types the target does not convert (varchar with number, for example), for columns whose
-type is in a `CREATE TABLE` of the script or in `column-datatype-file`. The same lines appear
+type is in a `CREATE TABLE` of the script or in `column-datatype-file`. It also lists temporary
+tables without a distribution key, which can be slow. The same lines appear
 in the log as `[WARN]`. The check only reports: the job result and exit code are
 unchanged. It cannot recognise SQL glued together from short fragments, and does not
 check hand-written scripts from `--manual-python-dir`.

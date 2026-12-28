@@ -13,7 +13,9 @@ unchanged while the script was reported as PASS. This check lists
     and tables written by another string are not, and
   * types that the target does not convert by itself, such as a varchar column compared with a
     number. Only for columns whose type is known: from a CREATE TABLE in the script, or from
-    the column-datatype-file.
+    the column-datatype-file, and
+  * temporary tables without a distribution key: the target then takes the first column or
+    distributes at random, and joins have to move the rows.
 
 It is a fixed set of patterns and only reports: it never changes the output or the
 job result. SQL assembled from fragments (``"... from " + table``) is recognised only
@@ -24,7 +26,7 @@ import re
 from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 __all__ = ["Finding", "find_mixed_types", "find_numeric_text_order", "find_unconverted_sql",
-           "find_vertica_leftovers"]
+           "find_undistributed_temp_tables", "find_vertica_leftovers"]
 
 
 class Finding(NamedTuple):
@@ -345,4 +347,27 @@ def find_mixed_types(converted_lines: Sequence[str],
             findings.append(Finding(
                 _line_at(text, base + start), "Types that the target does not mix",
                 _one_line(text[base + start:base + end])))
+    return findings
+
+
+_TEMP_TABLE = re.compile(
+    r"\bcreate\s+(?:(?:local|global)\s+)?temp(?:orary)?\s+table\s+(?:if\s+not\s+exists\s+)?"
+    r"(?:[\w.\"$]|%\(\w+\)s)+(?=[\s(])", re.IGNORECASE)
+
+
+def find_undistributed_temp_tables(converted_lines: Sequence[str]) -> List[Finding]:
+    """CREATE TEMPORARY TABLE without DISTRIBUTED. A table made with LIKE has the key of the other."""
+    text = "\n".join(converted_lines)
+    findings = []
+    for token in _TOKEN.finditer(text):
+        if token.group("q") is None:
+            continue
+        body = _hide_strings(_SQL_COMMENT.sub(lambda c: _blank(c.group()), token.group("body")))
+        for m in _TEMP_TABLE.finditer(body):
+            rest = body[m.end():].split(";", 1)[0]
+            if rest.strip() and not re.search(r"\bdistributed\b", rest, re.IGNORECASE) \
+                    and not re.match(r"\s*\(\s*like\b", rest, re.IGNORECASE):
+                findings.append(Finding(
+                    _line_at(text, token.start("body") + m.start()),
+                    "Temporary table without a distribution key", _one_line(m.group())))
     return findings

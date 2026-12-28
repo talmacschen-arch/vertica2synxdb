@@ -1460,3 +1460,23 @@ re-done as a thin FastAPI/Flask service as a separate track.
   known from a CREATE TABLE in the script or from `column-datatype-file`. A column name with
   different types in the script is not judged. Nothing is converted: an implicit cast would change
   the whole database.
+- **2026-12-28** — performance of the converted SQL, one million generated rows on the test target
+  (8 segments; best of 3; reading the column alone takes 19 ms):
+
+  | Expression | ms | Compared with | ms |
+  |---|---|---|---|
+  | `pg_catalog.replace(s,'-','')` | 30 | `pg_catalog.regexp_replace(s,'-','','g')` | 108 |
+  | `timestampadd('ss',30,a)` | 16 | `a + 30 * interval '1 second'` | 15 |
+  | `timestampadd('month',1,a)` | 30 | `a + interval '1 month'` | 13 |
+  | `timestampdiff_ss('ss',a,b)` | 175 | the same in plain SQL | 52 |
+  | `instr(s,'a',1,1)` | 155 | version before 2026-12-28 | 126 |
+  | `instr(s,'a',-1)` | 220 | the same call, version before 2026-12-28 | 81 |
+  | `vt_median(n)`, 5000 groups | 149 | version before 2026-12-28 | 121 |
+  | `sum(t)` of a text column, 5000 groups | 299 | `sum(t::numeric)` | 56 |
+
+  The SQL functions cost about as much as the plain expression, the PL/pgSQL ones more. The old
+  `instr` and `vt_median` were faster but wrong. orafce was not measured.
+- **2026-12-28** — `conversion_check.txt` lists temporary tables without a distribution key. With a
+  column list the target takes the first column: two million rows with one date there were all on
+  one of 8 segments. Compared with a table distributed by the join column, a join took 685 instead
+  of 289 ms and a GROUP BY 538 instead of 157 ms (distributed at random: 350 and 231 ms).
