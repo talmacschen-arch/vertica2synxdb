@@ -10,7 +10,10 @@ unchanged while the script was reported as PASS. This check lists
   * ``::numeric(p,s)::text`` values that are sorted or compared: as text '9.00' is
     greater than '10.00', so the SQL runs but the result can be wrong. A rule in v2h.json
     adds the ``::text``. A column alias is followed within one SQL string; ``ORDER BY 2``
-    and tables written by another string are not.
+    and tables written by another string are not, and
+  * types that the target does not convert by itself, such as a varchar column compared with a
+    number. Only for columns whose type is known: from a CREATE TABLE in the script, or from
+    the column-datatype-file.
 
 It is a fixed set of patterns and only reports: it never changes the output or the
 job result. SQL assembled from fragments (``"... from " + table``) is recognised only
@@ -18,9 +21,9 @@ if a fragment starts like a statement.
 """
 
 import re
-from typing import List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
-__all__ = ["Finding", "find_numeric_text_order", "find_unconverted_sql",
+__all__ = ["Finding", "find_mixed_types", "find_numeric_text_order", "find_unconverted_sql",
            "find_vertica_leftovers"]
 
 
@@ -53,6 +56,7 @@ _SQL_LEFTOVERS = re.compile(
     r"\b(?:un)?segmented\s+(?:by|all)\b|\bksafe\b|\bcreate\s+projection\b"
     r"|\bsysdate\b|\bat\s+epoch\b|\bexport\s+to\b|\blimit\s+\d+\s+over\s*\("
     r"|\bv_(?:catalog|monitor)\."
+    r"|\bcreate\b[^;(]*\btable\s+(?:if\s+not\s+exists\s+)?\S+\s+like\b"
     r"|\bmerge\s+into\b|\bgrouping(?:_id)?\s*\(\s*\)|\)\s*second\b(?!\s*[(.])"
     r"|\b(?:getdate|ifnull|isnull|zeroifnull|nullifzero|datediff|timestampdiff|listagg"
     r"|strcat|strsplit|analyze_statistics|analyze_constraints|swap_partitions_between_tables"
@@ -244,4 +248,101 @@ def find_numeric_text_order(converted_lines: Sequence[str]) -> List[Finding]:
                 _line_at(text, token.start("body") + start),
                 "Number sorted or compared as text (%s)" % how,
                 _one_line(body[max(0, start - 30):end + 20])))
+    return findings
+
+
+_CREATE_TABLE = re.compile(r"\bcreate\b[^;()']*\btable\b[^;()']*\(", re.IGNORECASE)
+_TYPE_CLASSES = (
+    ("text", re.compile(r"_?(?:varchar|char|bpchar|text|character|long\s+varchar|nvarchar)\d*\b", re.I)),
+    ("number", re.compile(r"(?:big|small|tiny)?int(?:eger|\d)?\b|numeric\b|number\b|decimal\b"
+                          r"|float\d?\b|double\b|real\b|money\b", re.I)),
+    ("time", re.compile(r"timestamp|datetime\b|smalldatetime\b", re.I)),
+    ("date", re.compile(r"date\b", re.I)))
+_COLUMN = r"(?<![\w.:'$])(?:\w+\.)*(?P<%s>[a-z_]\w*)(?!\s*(?:\(|::)|[\w.])"
+_NUMBER = r"(?<![\w.:'])(?P<%s>\d+(?:\.\d+)?)(?![\w.]|\s*::)"
+_VALUE = r"(?:" + _COLUMN + r"|" + _NUMBER + r")"
+_PAIR = re.compile(
+    _VALUE % ("a", "m") + r"\s*(?P<op><=|>=|<>|!=|\|\||[-+*/<>=]|(?:not\s+)?in\s*\(|between\b)\s*-?\s*"
+    r"(?=(?:" + _VALUE % ("b", "n") + r"|(?P<call>(?:rank|dense_rank|row_number|count)\s*\()))",
+    re.IGNORECASE)
+_CASE_OF_NUMBERS = re.compile(
+    r"\b(?:where|and|or|not|having)[\s(]+(case\b(?:(?!\bcase\b|\bend\b).)*?\bthen\s+\d+\s"
+    r"(?:(?!\bcase\b|\bend\b).)*\bend\b)[\s)]*(?:\Z|;|(?:and|or|group|order|having|limit|union)\b)",
+    re.IGNORECASE | re.DOTALL)
+
+
+def _type_class(datatype: str) -> Optional[str]:
+    return next((name for name, p in _TYPE_CLASSES if p.match(datatype.strip())), None)
+
+
+def _hide_strings(sql: str) -> str:
+    return _SQL_STRING.sub(lambda s: "'" + re.sub(r"[^\n]", "#", s.group()[1:-1]) + "'", sql)
+
+
+def _column_types(bodies: Sequence[str], datatypes: Dict[str, str]) -> Dict[str, str]:
+    """Column name -> type class. A name with different types is left out."""
+    found: Dict[str, Set[Optional[str]]] = {}
+    for body in bodies:
+        for m in _CREATE_TABLE.finditer(body):
+            _lo, hi = _enclosing(body, m.end(), m.end())
+            # no parentheses left, so every comma is between two columns
+            for column in _flat(body[m.end():hi]).split(","):
+                one = re.match(r"\s*\"?(\w+)\"?\s+(\w.*)", column, re.DOTALL)
+                if one and _type_class(one.group(2)):
+                    found.setdefault(one.group(1).lower(), set()).add(_type_class(one.group(2)))
+    for name, datatype in datatypes.items():
+        found.setdefault(name.lower(), {_type_class(datatype)})
+    return {name: next(iter(types)) for name, types in found.items()
+            if len(types) == 1 and None not in types}
+
+
+def _mixed(operator: str, a: Optional[str], b: Optional[str]) -> bool:
+    """No such operator on the target."""
+    if a is None or b is None:
+        return False
+    if operator == "||":
+        return a != "text" and b != "text"
+    if operator in ("*", "/"):
+        return "text" in (a, b)
+    if operator in ("+", "-"):
+        return {a, b} in ({"text", "number"}, {"time", "number"})
+    return a != b and {a, b} != {"date", "time"}
+
+
+def find_mixed_types(converted_lines: Sequence[str],
+                     datatypes: Optional[Dict[str, str]] = None) -> List[Finding]:
+    """Types that Vertica converts by itself and the target does not."""
+    text = "\n".join(converted_lines)
+    strings = [(token.start("body"), _hide_strings(
+        _SQL_COMMENT.sub(lambda c: _blank(c.group()), token.group("body"))))
+        for token in _TOKEN.finditer(text) if token.group("q") is not None]
+    types = _column_types([body for _start, body in strings], datatypes or {})
+    findings = []
+
+    def class_of(m, column, number):
+        return "number" if m.group(number) else types.get((m.group(column) or "").lower())
+
+    for base, body in strings:
+        hits = [m.span(1) for m in _CASE_OF_NUMBERS.finditer(body)]
+        at = 0
+        while True:
+            m = _PAIR.search(body, at)
+            if m is None:
+                break
+            # the right side can be the left side of the next pair
+            at = m.end() if m.end() > m.start() else m.end() + 1
+            a = class_of(m, "a", "m")
+            b = "number" if m.group("call") else class_of(m, "b", "n")
+            if not _mixed(m.group("op"), a, b):
+                continue
+            if m.group("op") == "=":        # "set a = 1" assigns
+                lo, _hi = _enclosing(body, m.start(), m.end())
+                clauses = _CLAUSE.findall(_flat(body[lo + 1:m.start()]))
+                if clauses and clauses[-1].lower() == "set":
+                    continue
+            hits.append((m.start(), max(m.end("b"), m.end("n"), m.end("call"))))
+        for start, end in sorted(hits):
+            findings.append(Finding(
+                _line_at(text, base + start), "Types that the target does not mix",
+                _one_line(text[base + start:base + end])))
     return findings

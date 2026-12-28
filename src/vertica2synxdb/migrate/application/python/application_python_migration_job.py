@@ -29,7 +29,7 @@ from the Java ``doIt`` / ``extractSQLThenConvert_generalWay``.
 
 import os
 import re
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ....common.job import Job
 from ....context import JobContext
@@ -192,7 +192,8 @@ class ApplicationPythonMigrationJob(Job):
                     if not is_tablename:
                         check_report.extend(self._check_converted(
                             file_path, script_content,
-                            output_file_path, schema_in_script_conversion_result))
+                            output_file_path, schema_in_script_conversion_result,
+                            ctx.column_datatype_map))
 
                     if is_tablename:
                         log_utility.print_run_info_f(
@@ -258,7 +259,8 @@ class ApplicationPythonMigrationJob(Job):
         return final_result
 
     def _check_converted(self, source_path: str, source_lines: List[str],
-                         output_path: str, output_lines: List[str]) -> List[str]:
+                         output_path: str, output_lines: List[str],
+                         datatypes: Optional[Dict[str, str]]) -> List[str]:
         """Report what the conversion did not cover (see conversion_check). Does not
         affect the job result."""
         report = [
@@ -267,7 +269,9 @@ class ApplicationPythonMigrationJob(Job):
                 (source_path, conversion_check.find_unconverted_sql(
                     source_lines, self._converted_ranges)),
                 (output_path, conversion_check.find_vertica_leftovers(output_lines)),
-                (output_path, conversion_check.find_numeric_text_order(output_lines)))
+                (output_path, conversion_check.find_numeric_text_order(output_lines)),
+                (output_path, conversion_check.find_mixed_types(
+                    output_lines, datatypes)))
             for f in findings]
         for line in report:
             log_utility.print_run_info_f("[WARN] %s\n", line)

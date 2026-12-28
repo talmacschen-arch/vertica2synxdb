@@ -206,3 +206,12 @@ def test_number_sorted_as_text_is_reported_by_the_job(tmp_path):
     line = int(report[0].split("s.py:")[1].split(":")[0])
     assert "Number sorted or compared as text (max): " in report[0]
     assert "max(f" + _CAST in _read(_out(ctx, "s.py")).splitlines()[line - 1]
+
+
+def test_job_reports_mixed_types_of_known_columns(tmp_path):
+    script = ("verticasql.append('''create table s.t (v varchar(9))''')\n"
+              "verticasql.append('''select a from s.t where v = 1 and w = 2 and x = 3''')\n")
+    ok, report, _ctx_ = _run(tmp_path, {"a.py": script}, column_datatype_map={"w": "text"})
+    assert ok
+    assert [line.split(": ", 1)[1] for line in report] == [
+        "Types that the target does not mix: v = 1", "Types that the target does not mix: w = 2"]

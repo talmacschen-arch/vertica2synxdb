@@ -502,14 +502,6 @@
 
     {
       "match-type": "regex",
-      "from": "null\\s+as\\s+([^,\\s]+)",
-      "to": "null::varchar as $1",
-      "scope-file-name": ".*",
-      "scope-file-name-format": "regex"
-    },
-
-    {
-      "match-type": "regex",
       "from": "cast\\s*\\(\\s*\\(\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\s*-\\s*to_timestamp\\s*\\(([^,\\s]+)\\s*,\\s*'yyyy-mm-dd hh\\d*:mi:ss'\\s*\\)\\) +second +as +integer\\s*\\)",
       "to": "extract(epoch from (to_timestamp($1,'yyyy-mm-dd hh24:mi:ss')-to_timestamp($2,'yyyy-mm-dd hh24:mi:ss')))",
       "scope-file-name": ".*",
