@@ -53,6 +53,7 @@ _SQL_LEFTOVERS = re.compile(
     r"\b(?:un)?segmented\s+(?:by|all)\b|\bksafe\b|\bcreate\s+projection\b"
     r"|\bsysdate\b|\bat\s+epoch\b|\bexport\s+to\b|\blimit\s+\d+\s+over\s*\("
     r"|\bv_(?:catalog|monitor)\."
+    r"|\bmerge\s+into\b|\bgrouping(?:_id)?\s*\(\s*\)|\)\s*second\b(?!\s*[(.])"
     r"|\b(?:getdate|ifnull|isnull|zeroifnull|nullifzero|datediff|timestampdiff|listagg"
     r"|strcat|strsplit|analyze_statistics|analyze_constraints|swap_partitions_between_tables"
     r"|move_partitions_to_table|copy_partitions_to_table|drop_partitions|copy_table"
