@@ -60,8 +60,8 @@ PORTING_PLAN.md          # phased plan + status
 ### Offline suite (default — no database needed)
 
 ```bash
-pip install -r requirements.txt
-PYTHONPATH=src python -m pytest -q
+pip install -e ".[test]"
+python -m pytest -q
 ```
 
 This is the correctness oracle: ~480 tests, including byte-exact regressions of
@@ -69,6 +69,10 @@ the model-DDL and python-script conversion against the original Java tool's
 `.expect` fixtures (corrected where the Java output was not valid target SQL, see
 `tests/test_conversion_rule_fixes.py`). This includes the full corpus run (the real
 3694-row schema-table map over every customer script).
+
+CI runs this suite on every pull request. `tests/test_compat_functions.py` needs a
+PostgreSQL 14 or SynxDB4 database and is skipped without one; to run it, set
+`V2S_TEST_PG` to a libpq connection string (it changes nothing in the database).
 
 ### Live end-to-end (opt-in — needs real source + target)
 
