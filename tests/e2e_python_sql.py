@@ -41,7 +41,6 @@ _VARS = {"ARG_OPTIME": "20230920", "ARG_OPTIME_ISO": "2023-09-20",
 
 _ORAFCE = "needs the orafce library, not available on the target yet"
 _NO_RULE = "no conversion rule"
-_NO_FUNCTION = "function missing or wrong on the target"
 _TYPES = "depends on the column type"
 _TS = "to_timestamp(%s,'yyyy-mm-dd hh24:mi:ss')"
 _TS1, _TS2 = _TS % "ts1", _TS % "ts2"
@@ -271,19 +270,20 @@ def _reported():
             r"regexp_substr('no:123,to','(?<=no\\:).*?(?=,to)')", "to_char(g)", "hash(g) is not null",
             "trunc(b,2)", "trunc(id/7*100,2)", "round(id/7*100,2.0)::numeric(20,2)", "6/3.0",
             "timestampdiff(second,tm,tm)", "regexp_like(vi,'^[0-9]{2}$')", "instr(t,'+',1,2)",
-            "to_number(v)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh24:mi:ss')-1,'yyyymmdd')"):
+            "to_number(v)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh24:mi:ss')-1,'yyyymmdd')",
+            "'w' || to_char(week('20231026'))", "to_char(tm)", "to_char(b)",
+            "length(translate(substr(to_char(now()),12,8),':',''))",
+            "decode(sign(instr(t,'+')-1),-1,decode(substr(t,3),'',substr(t,1,1),'p'),'q')",
+            "instr(t,'+')", "instr(t,'+',3)", "nvl(tm,'2026-01-01'::timestamp)", "nvl2(b,1,0)",
+            "sum(v) over(partition by g)", "isutf8(t)", "trunc(d,1)", "trunc(tm)",
+            "timestampadd(mi,30,tm)", "timestampadd(s,30,tm)", "timestampadd(minute,30,tm)",
+            "timestampadd(second,30,tm)", "timestampadd(hour,30,tm)", "timestampadd(dd,30,tm)",
+            "timestampadd('minute',30,tm)",
+            "timestampadd('month',1,tm)", "trunc(4.35::float,2)", "instr(t,'+',-1)"):
         yield "select id, %s from x0" % expression, {}
 
     for reason, expressions in (
-            (_NO_FUNCTION, (
-                "'w' || to_char(week('20231026'))", "to_char(tm)", "to_char(b)",
-                "length(translate(substr(to_char(now()),12,8),':',''))",
-                "decode(sign(instr(t,'+')-1),-1,decode(substr(t,3),'',substr(t,1,1),'p'),'q')",
-                "instr(t,'+')", "instr(t,'+',3)", "nvl(tm,'2026-01-01'::timestamp)", "nvl2(b,1,0)",
-                "sum(v) over(partition by g)", "isutf8(t)", "trunc(d,1)", "trunc(tm)",
-                "timestampadd(mi,30,tm)", "timestampadd(s,30,tm)", "timestampadd(minute,30,tm)",
-                "timestampadd(second,30,tm)", "timestampadd(hour,30,tm)", "timestampadd(dd,30,tm)",
-                "timestampadd('minute',30,tm)")),
+            ("a start above 1 gives a position that is too high", ("instr(t,'+',3,1)",)),
             (_ORAFCE, (
                 "regexp_replace(t,'-','')", "regexp_replace(t,'-| ','')",
                 "regexp_replace(substr(ts,1,10),'-','')", "regexp_replace(substr(t,1,5), '^(0+)', '')",
@@ -330,8 +330,8 @@ def _reported():
     yield ("create local temporary table xt1 (id int\n, s varchar(5)\n)\nON COMMIT PRESERVE ROWS\n"
            "SEGMENTED BY hash( id\n , s\n ) ALL NODES"), {"check": "select * from xt1"}
 
-    yield "select g, sum(v) from x0 group by g", {"gap": _NO_FUNCTION}
-    yield "select avg(v) from x0", {"gap": _NO_FUNCTION}
+    yield "select g, sum(v) from x0 group by g", {}
+    yield "select avg(v) from x0", {}
     for condition in ("b = vi", "vi = 12", "id < 3 and (case when g='x' then 1 else 0 end)"):
         yield "select id from x0 where " + condition, {"gap": _TYPES}
     yield "select a.id from x0 a join x0 b on a.d = b.v", {"gap": _TYPES}
