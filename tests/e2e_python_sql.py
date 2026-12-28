@@ -349,21 +349,34 @@ def _reported():
     yield ("select g, null as r from x0 where id=1 union all "
            "select g, rank() over(order by id) as r from x0"), {"gap": _TYPES}
     yield "select to_char(to_date(d8,'yyyymm'),'yyyymm') from d0", {}
-    yield "select 'all' p, g, count(*) from x0 group by 'all', g", {"gap": _NO_RULE}
-    yield "select id, g, grouping_id(), count(*) from x0 group by rollup(id,g)", {"gap": _NO_RULE}
-    yield "select g, max(vi='12') from x0 group by g", {"gap": _NO_RULE}
-    yield "select min(id=1) from x0", {"gap": _NO_RULE}
-    yield ("select g, case when max(vi='7') then 'a' else 'b' end from x0 group by g"), {
-        "gap": _NO_RULE}
+    yield "select 'all' p, g, count(*) from x0 group by 'all', g", {}
+    yield "select id, g, grouping_id(), count(*) from x0 group by rollup(id,g)", {}
+    yield "select g, max(vi='12') from x0 group by g", {}
+    yield "select min(id=1) from x0", {}
+    yield ("select g, case when max(vi='7') then 'a' else 'b' end from x0 group by g"), {}
     yield ("select id, (to_timestamp(ts,'yyyy-MM-dd HH24:mi:ss')\n -to_timestamp(case when g='x' "
            "then '2026-01-31 13:59:40' else ts end,'yyyy-MM-dd HH24:mi:ss'))second w from x0"), {
-        "gap": _NO_RULE, "expected": [(1, 10), (2, 0), (3, None)]}
+        "expected": [(1, 10), (2, 0), (3, None)]}
     yield ("select id, s from (select id, strsplit(s using parameters separator=',') "
            "over(partition by id) from d0 where id=2) h group by id, s"), {
-        "gap": _NO_RULE, "expected": [(2, "d"), (2, "e")]}
+        "expected": [(2, "d"), (2, "e")]}
     yield ("select id, strcat(s using parameters separator=';') over (partition by id order by d8 "
            "asc) as f from d0 where id < 3"), {
-        "gap": _NO_RULE, "expected": [(1, "a,b,c"), (2, "d,e")]}
+        "expected": [(1, "a,b,c"), (2, "d,e")]}
+
+    yield "select g, min(vi='12'), max(id>1) from x0 group by g", {}
+    yield "select id, max(d>2) over(partition by g) from x0", {}
+    yield "select 'all' p, g, count(*) from x0 where id > 9 group by 'all', g", {}
+    yield "select g, id, grouping_id() from x0 group by g, cube(id)", {}
+    yield "select id, g, GROUPING_ID() from x0 group by grouping sets((id,g),(id),())", {}
+    yield ("select g, n from (select g, grouping_id() n from x0 group by rollup(g)) q "
+           "where n = 1"), {}
+    # strcat and strsplit are functions of the customer's: one row per partition
+    yield ("select m, strcat(to_char(id) using parameters separator='-') over(partition by m "
+           "order by id desc) from d0 where id in (1,2) order by m"), {
+        "expected": [(2, "2-1")]}
+    yield ("select f from (select strcat(g using parameters separator='-') over(partition by v is null"
+           "\n order by id) as f from x0 where id in (1,2,3)) q"), {"expected": [("x-y",), ("x",)]}
 
     # One table each: a statement that fails must not change what the next one finds.
     def table(name):
@@ -390,7 +403,20 @@ def _reported():
     yield ("MERGE /*+direct*/ INTO %s.x_merge t1 USING (select id, g, b from x0) t2 ON "
            "(t1.id=t2.id) WHEN MATCHED THEN UPDATE SET n=t1.n+1 WHEN NOT MATCHED THEN "
            "INSERT (id,s,n) VALUES (t2.id,t2.g,t2.b)" % _SCHEMA), dict(
-        filled("x_merge"), gap=_NO_RULE)
+        filled("x_merge"))
+    # A case expression, a changed value used by the other branch, no alias, a comment; then one
+    # branch only, twice.
+    yield ("merge into %s.x_merge using (select 1 id, 'n1' g union all select 7, 'n7') q "
+           "on x_merge.id = q.id when not matched then insert (id,s,n) values (q.id, q.g, "
+           "case when q.id > 5 then 70 end) -- new\n when matched then update set "
+           "n = case when x_merge.n > 5 then x_merge.n * 10 else 0 end, s = q.g" % _SCHEMA), \
+        filled("x_merge")
+    for _ in range(2):
+        yield ("merge into %s.x_merge t using (select 8 id) q on (t.id = q.id) "
+               "when not matched then insert (id, s) values (q.id, 'x''y')" % _SCHEMA), \
+            filled("x_merge")
+        yield ("merge into %s.x_merge t using (select 8 id) q on (t.id = q.id) "
+               "when matched then update set n = nvl(t.n, 0) + 1" % _SCHEMA), filled("x_merge")
     yield "select analyze_statistics('%s.x_stats')" % _SCHEMA, {
         "expected": [(0,)], "check": "select count(*) from %s.x_stats" % _SCHEMA}
 

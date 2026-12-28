@@ -41,11 +41,13 @@ def _dbg(ctx: JobContext, fmt: str, *args) -> None:
 # function conversion (sql-function rules)                                     #
 # --------------------------------------------------------------------------- #
 def do_function_conversion(input_file_name: str, stmts: List[str], ctx: JobContext) -> List[str]:
+    from . import structural  # it uses this module
+
     converted: List[str] = []
     sql_functions = ctx.sql_functions or []
 
     for stmt in stmts:
-        pre_stmt = stmt
+        pre_stmt = structural.rewrite_strcat(stmt)
         for one in sql_functions:
             scope_file_name = (one.get("scope-file-name") or "").strip()
             scope_fmt = one.get("scope-file-name-format") or ""
@@ -87,7 +89,7 @@ def do_function_conversion(input_file_name: str, stmts: List[str], ctx: JobConte
 
             pre_stmt = stmt_new  # chain to next rule
 
-        converted.append(_widen_casts(_native_regexp_replace(pre_stmt)))
+        converted.append(_widen_casts(structural.rewrite(_native_regexp_replace(pre_stmt))))
 
     return converted
 

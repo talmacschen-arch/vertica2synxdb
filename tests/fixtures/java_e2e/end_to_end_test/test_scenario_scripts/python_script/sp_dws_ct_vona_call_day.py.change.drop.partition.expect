@@ -452,13 +452,13 @@ ON COMMIT PRESERVE ROWS
     hdsql.append(''' substr(pg_catalog.regexp_replace(b.xx, '-| |:', '', 'g'), 1, 10) = '%(ARG_OPTIME_HOUR)s' ''' % vars())
     hdsql.append(''' substr(pg_catalog.regexp_replace(b.xx, '-| |:', ',', 'g'), 1, 10) = '%(ARG_OPTIME_HOUR)s' ''' % vars())
 
-    hdsql.append(''' select id,  unnest(string_to_array(title_type, ','))  from t1 ''' % vars())
+    hdsql.append(''' select id,  unnest(string_to_array(title_type, ',')) as title_type  from t1 ''' % vars())
 
-    hdsql.append(''' select id,  unnest(string_to_array(title_type, ','))  from t1 ''' % vars())
+    hdsql.append(''' select id,  unnest(string_to_array(title_type, ',')) as title_type  from t1 ''' % vars())
 
-    hdsql.append(''' select id,  unnest(string_to_array(title_type, ';'))  from t1 ''' % vars())
+    hdsql.append(''' select id,  unnest(string_to_array(title_type, ';')) as title_type  from t1 ''' % vars())
 
-    hdsql.append(''' select id,  unnest(string_to_array(title_type, ';'))  from t1 ''' % vars())
+    hdsql.append(''' select id,  unnest(string_to_array(title_type, ';')) as title_type  from t1 ''' % vars())
 
     hdsql.append(''' select prov_id,
         row_tab,

@@ -1436,3 +1436,15 @@ re-done as a thin FastAPI/Flask service as a separate track.
   for a boolean, which the target can cast only to `int`; `number` without a precision becomes
   `numeric(38,0)`, as on Vertica. One line of the customer sample's `.expect` files changed.
   `vt_median` on the test target counts nulls, so the rule filters them out.
+- **2026-12-28** — python job: `sqlprocess/structural.py` converts forms that need matching
+  parentheses or the clauses of the query (not in Java): `max` / `min` of a comparison
+  (`bool_or` / `bool_and`), `grouping_id()` without arguments, a constant in GROUP BY, the
+  missing GROUP BY of `strcat ... over (partition by ...)`, the column name of `strsplit`,
+  `(timestamp - timestamp) second` with any arguments, and MERGE.
+  MERGE becomes UPDATE; INSERT ... WHERE NOT EXISTS in one string. Left alone and listed in
+  `conversion_check.txt`: extra conditions, DELETE, an update of a join column, a source that
+  reads the target. Known difference: Vertica fails if two source rows match one target row,
+  the UPDATE takes one of them.
+  Four lines per `.expect` file of the customer sample changed (`strsplit` gets `as <column>`).
+- **2026-12-28** — `vt_median` was corrected on the test target and added to
+  `sql/vertica_compat_functions.sql`: it counted nulls.
