@@ -12,6 +12,7 @@ from vertica2synxdb.migrate.application.python.application_python_migration_job 
 from vertica2synxdb.migrate.application.python.conversion_check import (
     find_numeric_text_order,
     find_unconverted_sql,
+    find_undistributed_temp_tables,
     find_vertica_leftovers,
 )
 
@@ -215,3 +216,30 @@ def test_job_reports_mixed_types_of_known_columns(tmp_path):
     assert ok
     assert [line.split(": ", 1)[1] for line in report] == [
         "Types that the target does not mix: v = 1", "Types that the target does not mix: w = 2"]
+
+
+@pytest.mark.parametrize("sql, found", [
+    ("create temp table t (id int, s varchar(5)) on commit preserve rows", ["create temp table t"]),
+    ("CREATE LOCAL TEMPORARY TABLE t%(D)s ON COMMIT PRESERVE ROWS AS select 'distributed by' a",
+     ["CREATE LOCAL TEMPORARY TABLE t%(D)s"]),
+    ("create temp table a (id int); create temp table b as select 1 distributed by (x)",
+     ["create temp table a"]),
+    ("create temp table t (id int) on commit preserve rows distributed by (id)", []),
+    ("create temp table t as select 1 as id distributed randomly", []),
+    ("create temp table t (like s.a including defaults)", []),
+    ("create table t (id int)", []),
+    ("select 1 -- create temp table t (id int)", []),
+])
+def test_temp_table_without_a_distribution_key(sql, found):
+    assert [f.text for f in find_undistributed_temp_tables(["x = '''" + sql + "'''"])] == found
+
+
+def test_job_reports_only_the_temp_table_that_lost_its_key(tmp_path):
+    script = ("verticasql.append('''create local temporary table t1 (id int) on commit preserve rows "
+              "segmented by hash(id) all nodes''')\n"
+              "verticasql.append('''create local temporary table t2 on commit preserve rows as "
+              "select id from s.t''')\n")
+    ok, report, _ctx_ = _run(tmp_path, {"a.py": script})
+    assert ok
+    assert [line.split(": ", 1)[1] for line in report] == [
+        "Temporary table without a distribution key: create local temporary table t2"]

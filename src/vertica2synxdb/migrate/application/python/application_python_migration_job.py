@@ -271,7 +271,8 @@ class ApplicationPythonMigrationJob(Job):
                 (output_path, conversion_check.find_vertica_leftovers(output_lines)),
                 (output_path, conversion_check.find_numeric_text_order(output_lines)),
                 (output_path, conversion_check.find_mixed_types(
-                    output_lines, datatypes)))
+                    output_lines, datatypes)),
+                (output_path, conversion_check.find_undistributed_temp_tables(output_lines)))
             for f in findings]
         for line in report:
             log_utility.print_run_info_f("[WARN] %s\n", line)
