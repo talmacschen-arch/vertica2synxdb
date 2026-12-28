@@ -1414,3 +1414,16 @@ re-done as a thin FastAPI/Flask service as a separate track.
   a PostgreSQL 14 server for `tests/test_compat_functions.py` (498 results recorded on
   Vertica). The `e2e_*` tests need the real databases and are not part of CI: run them before
   every pull request that fixes or adds something.
+- **2026-12-28** — python job: `regexp_replace` is converted to the native function, also with
+  a function call as first argument, nested, or without spaces (not in Java, which left these
+  to orafce). It is done in `converter.py` after the rules, as a rule cannot match nested
+  parentheses. A possessive quantifier at the end of a pattern (`0*+`) becomes a plain one.
+  Still left to orafce: a start position, a single occurrence, modifiers. Four lines of the
+  customer sample's `.expect` files changed from `oracle.regexp_replace` to the native form.
+  Known differences: on the target a dot also matches a line break, and `\b` is not a word
+  boundary; `conversion_check.txt` lists `\b`.
+- **2026-12-28** — `instr` with four arguments was corrected on the test target and in
+  `sql/vertica_compat_functions.sql`: wrong for a start above 1, a negative start, overlapping
+  matches and from the third match on. 3,675 calls equal Vertica, except backward searches for
+  a repeated multi-byte character, where Vertica itself skips matches
+  (`instr('中中中中','中',-1,2)` is 2 there, 3 here).
