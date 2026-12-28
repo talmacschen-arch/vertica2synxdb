@@ -188,10 +188,69 @@ def rewrite_strcat(sql: str) -> str:
 # after the rules                                                              #
 # --------------------------------------------------------------------------- #
 def rewrite(sql: str) -> str:
-    for step in (_name_strsplit_column, _seconds, _boolean_max_min, _group_by_constant,
+    for step in (_null_columns, _name_strsplit_column, _seconds, _boolean_max_min, _group_by_constant,
                  _grouping_id, _merge):
         sql = step(sql)
     return sql
+
+
+def _null_columns(sql: str) -> str:
+    """``null as x`` gets the type varchar, for the columns of a new table (the Java rule).
+
+    Not where the target finds the type itself: there varchar would be a mismatch.
+    """
+    masked = _mask(sql)
+    for m in reversed(list(re.finditer(r"(?<![\w.])null(?=\s+as\s+[^,\s])", masked))):
+        before = masked[:m.start()]
+        if not re.search(r"\b(?:is|not)\s+\Z|\bcast\s*\(\s*\Z", before, re.IGNORECASE) \
+                and not _null_has_type(masked, m.start()):
+            sql = sql[:m.end()] + "::varchar" + sql[m.end():]
+    return sql
+
+
+def _null_has_type(masked: str, position: int) -> bool:
+    """True if the null is a column of an INSERT, or of a UNION where another query has a value."""
+    lo = _open(masked, position) + 1
+    hi = _close(masked, position)
+    flat = _flat(masked[lo:len(masked) if hi is None else hi])
+    start = flat.rfind(";", 0, position - lo) + 1
+    end = flat.find(";", position - lo)
+    end = len(flat) if end < 0 else end
+    stops = [m.start() for m in _SET_OPERATOR.finditer(flat, start, end)] + [end]
+
+    queries, own, number = [], None, None
+    for begin, stop in zip([start] + stops, stops):
+        select = _select_around(masked, lo + max(begin, stop - 1))
+        items = _select_items(masked, select) if select else None
+        if begin <= position - lo < stop:
+            number = next((i for i, (s, e) in enumerate(items or []) if s <= position < e), None)
+            own = select
+        queries.append(items)
+    if number is None:
+        return False
+    if len(queries) > 1:
+        return any(items and number < len(items)
+                   and not re.match(r"null(?:\s+(?:as\s+)?\w+)?\Z", masked[slice(*items[number])], re.I)
+                   for items in queries if items is not None)
+    if lo or not re.match(r"\s*insert\b", flat[start:], re.IGNORECASE):
+        return False
+    # DISTINCT and GROUP BY need a type at once
+    if re.match(r"select\s+distinct\b", masked[own.start:], re.IGNORECASE):
+        return False
+    alias = re.match(r"null\s+as\s+(\S+)", masked[position:]).group(1).lower()
+    return not {str(number + 1), alias} & {
+        masked[s:e].lower() for s, e in _group_by(masked, own)}
+
+
+def _select_items(masked: str, select: _Select) -> Optional[List[Tuple[int, int]]]:
+    """The columns; None if a ``*`` makes their numbers unknown."""
+    start = select.start + re.match(
+        r"select(?:\s+(?:distinct|all)\b)?", masked[select.start:], re.IGNORECASE).end()
+    end = min([s for s, _end in select.clauses.values()] + [select.end])
+    items = list(_split(masked, start, end))
+    if any(re.match(r"(?:\w+\.)*\*\Z", masked[s:e]) for s, e in items):
+        return None
+    return items
 
 
 def _name_strsplit_column(sql: str) -> str:

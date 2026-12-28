@@ -40,7 +40,6 @@ _VARS = {"ARG_OPTIME": "20230920", "ARG_OPTIME_ISO": "2023-09-20",
          "ARG_OPTIME_3HDAY": "20230920"}
 
 _ORAFCE = "needs the orafce library, not available on the target yet"
-_NO_RULE = "no conversion rule"
 _TYPES = "depends on the column type"
 _TS = "to_timestamp(%s,'yyyy-mm-dd hh24:mi:ss')"
 _TS1, _TS2 = _TS % "ts1", _TS % "ts2"
@@ -149,7 +148,7 @@ def _functions():
     for expression, reason in (
             ("f::numeric(10,2) * 2", "rule adds ::text"),
             ("regexp_instr(t, '[0-9]')", _ORAFCE),
-            ("tm + 1", _NO_RULE), ("d8 = 20260131", _NO_RULE)):
+            ("tm + 1", _TYPES), ("d8 = 20260131", _TYPES)):
         yield "select id, %s from d0" % expression, {"gap": reason}
 
 
@@ -185,7 +184,10 @@ def _tables():
     yield create("unseg", "(id int, s varchar(20)) unsegmented all nodes")
     yield create("seg_as", "as select id, s from %s order by id segmented by hash(id) all nodes" % a)
     yield create("part_bare", "(id int, statis_date varchar(8) not null) partition by statis_date")
-    yield create("copy", "like %s" % a, gap=_NO_RULE)
+    yield create("copy", "like %s" % a)
+    yield create("copy_defaults", "like %s.defaults" % _SCHEMA)
+    yield ("insert into %s.copy_defaults (d) values (1)" % _SCHEMA), {
+        "check": "select a, d from %s.copy_defaults" % _SCHEMA}
 
     def temp(name, rest, **options):
         return ("create local temporary table %s %s" % (name, rest),
@@ -345,9 +347,11 @@ def _reported():
     for condition in ("b = vi", "vi = 12", "id < 3 and (case when g='x' then 1 else 0 end)"):
         yield "select id from x0 where " + condition, {"gap": _TYPES}
     yield "select a.id from x0 a join x0 b on a.d = b.v", {"gap": _TYPES}
-    yield "select b from x0 union all select null as b", {"gap": _TYPES}
+    yield "select b from x0 union all select null as b", {}
+    yield "select b from (select null as b union all select b from x0) q where b > 1", {}
+    yield "select id, b is null as e from x0", {}
     yield ("select g, null as r from x0 where id=1 union all "
-           "select g, rank() over(order by id) as r from x0"), {"gap": _TYPES}
+           "select g, rank() over(order by id) as r from x0"), {}
     yield "select to_char(to_date(d8,'yyyymm'),'yyyymm') from d0", {}
     yield "select 'all' p, g, count(*) from x0 group by 'all', g", {}
     yield "select id, g, grouping_id(), count(*) from x0 group by rollup(id,g)", {}
@@ -394,11 +398,13 @@ def _reported():
     yield "select purge_table('%s.x_plain')" % _SCHEMA, {
         "expected": [(3,)], "check": "select count(*) from %s.x_plain" % _SCHEMA}
     yield "insert into %s.x_null (id,s,n) select 1,'x', null as n" % _SCHEMA, dict(
-        filled("x_null"), gap=_TYPES)
+        filled("x_null"))
+    yield ("insert into %s.x_null select id, null as s, null as n from x0 group by id"
+           % _SCHEMA), filled("x_null")
     yield ("insert /*+ direct*/ into %s.x_with (id,s,n) with q as (select id,g from x0) "
            "select id,g,null as n from q where id=1 union all "
            "select id,g,rank() over(order by id) as n from q where id=2" % _SCHEMA), dict(
-        filled("x_with"), gap=_TYPES)
+        filled("x_with"))
     yield "insert into %s.x_merge values (1,'old',5)" % _SCHEMA, {}
     yield ("MERGE /*+direct*/ INTO %s.x_merge t1 USING (select id, g, b from x0) t2 ON "
            "(t1.id=t2.id) WHEN MATCHED THEN UPDATE SET n=t1.n+1 WHEN NOT MATCHED THEN "

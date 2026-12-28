@@ -1448,3 +1448,15 @@ re-done as a thin FastAPI/Flask service as a separate track.
   Four lines per `.expect` file of the customer sample changed (`strsplit` gets `as <column>`).
 - **2026-12-28** — `vt_median` was corrected on the test target and added to
   `sql/vertica_compat_functions.sql`: it counted nulls.
+- **2026-12-28** — python job: `null as x` no longer always becomes `null::varchar as x`. It
+  stays without a type as a column of a single `INSERT ... SELECT`, and in a UNION where another
+  query has a value in that column. The rule moved from `v2h.json` to `sqlprocess/structural.py`:
+  a `v2h.json` that still has it converts as before.
+- **2026-12-28** — `CREATE TABLE b LIKE a` becomes `(like a including defaults including
+  storage)`: columns, NOT NULL, defaults, storage options and distribution, no keys. Known
+  difference: Vertica also copies the partitioning, the target creates a table without partitions.
+- **2026-12-28** — `conversion_check.txt` lists types that the target does not mix (varchar with
+  number, timestamp + number, number || number, a number as a condition), for columns whose type is
+  known from a CREATE TABLE in the script or from `column-datatype-file`. A column name with
+  different types in the script is not judged. Nothing is converted: an implicit cast would change
+  the whole database.

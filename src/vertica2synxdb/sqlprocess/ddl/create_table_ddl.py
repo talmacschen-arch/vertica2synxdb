@@ -56,6 +56,10 @@ _PARTITION_BY = re.compile(r"PARTITION\s+BY", re.IGNORECASE)
 _DISTRIBUTED_BY = re.compile(r"DISTRIBUTED\s+BY", re.IGNORECASE)
 _DISTRIBUTED_REPLICATED = re.compile(r"DISTRIBUTED\s+REPLICATED", re.IGNORECASE)
 _DISTRIBUTED_RANDOMLY = re.compile(r"DISTRIBUTED\s+RANDOMLY", re.IGNORECASE)
+_NAME = r"(?:[\w.\"$]|%\(\w+\)s)+"
+_LIKE = re.compile(
+    r"(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?" + _NAME + r"\s+)LIKE\s+(" + _NAME + r")"
+    r"(?:\s+(?:INCLUDING|EXCLUDING)\s+PROJECTIONS)?\s*\Z", re.IGNORECASE)
 
 
 class CreateTableDDL(DDLObj):
@@ -100,6 +104,10 @@ class CreateTableDDL(DDLObj):
 
         # M6 decision 2: drop inline PK/UNIQUE constraints (and their DISABLED).
         converted = _INLINE_CONSTRAINT.sub("", converted)
+
+        # Not in Java. NOT NULL and the distribution are always copied, the rest on request.
+        converted, is_like = _LIKE.subn(
+            r"\1(like \2 including defaults including storage)", converted)
 
         segmented_by = self.segmented_by
 
@@ -178,7 +186,8 @@ class CreateTableDDL(DDLObj):
                 converted = ("CREATE SCHEMA IF NOT EXISTS %s ; \n" % schema_name_new) + converted
 
         # compression + tablespace clause (before DISTRIBUTED / PARTITION)
-        comp_ts = (ctx.get_compression_clause() or "") + (ctx.get_tablespace_clause() or "")
+        # LIKE takes the storage options of the other table.
+        comp_ts = ("" if is_like else ctx.get_compression_clause() or "") + (ctx.get_tablespace_clause() or "")
         if string_utility.is_not_empty_string(comp_ts):
             if _DISTRIBUTED_BY.search(converted):
                 converted = sub_first(_DISTRIBUTED_BY, comp_ts + "\n" + "DISTRIBUTED BY", converted)
