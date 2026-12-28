@@ -1427,3 +1427,12 @@ re-done as a thin FastAPI/Flask service as a separate track.
   matches and from the third match on. 3,675 calls equal Vertica, except backward searches for
   a repeated multi-byte character, where Vertica itself skips matches
   (`instr('中中中中','中',-1,2)` is 2 there, 3 here).
+- **2026-12-28** — python job: more forms are converted (not in Java). In `v2h.json`: `hh` in a
+  date format is `hh24` (on Vertica it is the 24-hour clock; `to_char` gave a wrong hour
+  without an error); days added to any `to_timestamp(...)`; `day()`, `month()`, `year()`; all
+  units of `timestampadd`; `to_date(x,'yyyymm')` with a longer `x`; an alias in single quotes;
+  `median() over`; `analyze_statistics` of a table; every use of the variable `verticasql`.
+  In `converter.py`: `::int`, `as integer` and the other integer types become `bigint`, except
+  for a boolean, which the target can cast only to `int`; `number` without a precision becomes
+  `numeric(38,0)`, as on Vertica. One line of the customer sample's `.expect` files changed.
+  `vt_median` on the test target counts nulls, so the rule filters them out.
