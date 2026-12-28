@@ -11,6 +11,8 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    # setup-python no longer has 3.8 for this runner; the image does.
+    container: python:${{ matrix.python-version }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -22,15 +24,11 @@ jobs:
         image: postgres:14
         env:
           POSTGRES_PASSWORD: ci
-        ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - run: pip install -r requirements.txt
+      - run: pip install -e ".[test]"
       - run: python -m pytest -q -rs
         env:
-          V2S_TEST_PG: host=localhost port=5432 user=postgres password=ci dbname=postgres
+          V2S_TEST_PG: host=postgres port=5432 user=postgres password=ci dbname=postgres

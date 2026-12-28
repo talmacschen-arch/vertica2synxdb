@@ -60,8 +60,8 @@ PORTING_PLAN.md          # phased plan + status
 ### Offline suite (default — no database needed)
 
 ```bash
-pip install -r requirements.txt
-PYTHONPATH=src python -m pytest -q
+pip install -e ".[test]"
+python -m pytest -q
 ```
 
 This is the correctness oracle: ~480 tests, including byte-exact regressions of
