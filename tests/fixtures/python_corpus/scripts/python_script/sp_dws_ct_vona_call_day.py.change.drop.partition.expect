@@ -371,7 +371,7 @@ ON COMMIT PRESERVE ROWS
     hdsql.append(''' insert xxx select coalesce(c1, '-')
             ,coalesce(c2, '-') ''' % vars())
 
-    hdsql.append(''' cast(extract(epoch from (to_timestamp(a.call_end_time,'yyyymmddhh24miss')-to_timestamp(a.call_start_time,'yyyymmddhh24miss'))) as integer)>7200 ''' % vars())
+    hdsql.append(''' cast(extract(epoch from (to_timestamp(a.call_end_time,'yyyymmddhh24miss')-to_timestamp(a.call_start_time,'yyyymmddhh24miss'))) as bigint)>7200 ''' % vars())
 
     hdsql.append('''select grouping('xxxx') '''% vars())
 

@@ -60,7 +60,7 @@ def test_both_shipped_rule_files_are_identical():
      "(a::timestamp - interval '1 day', b::TIMESTAMP + interval '1.5 day')"),
     # not a plain number of days
     ("a::timestamp - 2*b", "a::timestamp - 2*b"),
-    ("a::timestamp - 1::int", "a::timestamp - 1::int"),
+    ("a::timestamp - 1::int", "a::timestamp - 1::bigint"),
     ("a::timestamp - b::timestamp", "a::timestamp - b::timestamp"),
     ("a::timestamp --1 day", "a::timestamp --1 day"),
     ("a::datetime, b:: DATETIME(0)", "a::timestamp, b::timestamp(0)"),

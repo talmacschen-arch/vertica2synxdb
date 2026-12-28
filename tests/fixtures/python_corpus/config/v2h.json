@@ -568,6 +568,34 @@
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
+    {
+      "match-type": "regex",
+      "from": "(?i)(,\\s*'(?=[^']*(?:yy|mi))(?:[^'a-z]|[ymdhisqapt])*?hh)(?!\\d)(?=[^']*'\\s*\\))",
+      "to": "$1\\24",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)(\\bto_char\\s*\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+,\\s*'hh)(?='\\s*\\))",
+      "to": "$1\\24",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)(\\bto_timestamp\\s*\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+\\))\\s*([+-])\\s*(\\d+(?:\\.\\d+)?)(?![\\w.]|\\s*(?:[*/%]|::))",
+      "to": "$1 $2 interval '$3 day'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)(\\bto_date\\s*\\()((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+?)\\s*,\\s*'yyyymm'\\s*\\)",
+      "to": "$1substr($2,1,6),'yyyymm')",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
 
     {
       "match-type": "regex",
@@ -659,6 +687,13 @@
 
     {
       "match-type": "regex",
+      "from": "(?i)\\btimestampadd\\s*\\(\\s*(yyyy|yy|year|qq|q|quarter|mm|m|month|ww|wk|week|dayofyear|dy|y|d|hh|n|ss|ms|millisecond|mcs|us|microsecond)(?=\\s*,)",
+      "to": "timestampadd('$1'",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
       "from": "(?i)timestampadd\\s*\\(\\s*dd",
       "to": "timestampadd('dd'",
       "scope-file-name": ".*",
@@ -733,8 +768,8 @@
     },
     {
       "match-type": "regex",
-      "from": "(?i)(\\s)day\\s*\\(",
-      "to": "$1date_part('day', ",
+      "from": "(?i)(?<![\\w.])(day|month|year)\\s*\\(",
+      "to": "date_part('$1', ",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
@@ -786,6 +821,27 @@
       "match-type": "regex",
       "from": "(?i)\\s+as\\s+int([\\s,\\)])",
       "to": " as bigint $1",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\bas\\s+'([^'\\\"]+)'(?=(?:[^']*'[^']*')*[^']*$)",
+      "to": "as \"$1\"",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)(?<![\\w.])median\\s*\\(((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))+)\\)(?=\\s*over\\b)",
+      "to": "vt_median(($1)::numeric) filter (where ($1) is not null)",
+      "scope-file-name": ".*",
+      "scope-file-name-format": "regex"
+    },
+    {
+      "match-type": "regex",
+      "from": "(?i)\\bselect\\s+analyze_statistics\\s*\\(\\s*'([^'.]+(?:\\.[^'.]+)?)'\\s*\\)",
+      "to": "analyze $1",
       "scope-file-name": ".*",
       "scope-file-name-format": "regex"
     },
@@ -976,6 +1032,11 @@
       {
         "from": "print(\\s+)verticasql",
         "to": "print$1hdsql",
+        "match-type": "regex"
+      },
+      {
+        "from": "\\bverticasql\\b",
+        "to": "hdsql",
         "match-type": "regex"
       },
 

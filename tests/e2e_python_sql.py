@@ -286,7 +286,19 @@ def _reported():
             "regexp_replace(regexp_replace(ts,'-',''),':','')",
             "substr(regexp_replace(ts,'-| |:',''),1,8)", "regexp_replace('00120','^(0*+)','')",
             "regexp_replace(nvl(t,'(,'),\n '[0-9]+', ')')", "regexp_replace(trim(t),'[+]')",
-            "regexp_replace(t,'[a-c]','x',1,0)"):
+            "regexp_replace(t,'[a-c]','x',1,0)",
+            "1,day(tm)", "year(tm),month(tm)",
+            "to_char(to_timestamp(ts,'yyyy-mm-dd hh:mi:ss'),'yyyymmddhh24miss')",
+            "to_char(tm,'yyyymmddhhmiss')", "to_char(tm,'hh:mi')", "to_char(tm,'hh')",
+            "to_char(tm,'hh12:mi')",
+            "cast('2310271618260172214' as integer)", "'2310271618260172214'::int",
+            "sum(case when g='x' then b end) over()::int", "(g='x')::int", "cast(g='x' as integer)",
+            "(d*2)::int", "cast(d as number)", "d::number", "'1.55'::number", "nm::number(8,1)",
+            "id as 'endtime'", "id as '\u540d\u79f0'", "id as 'End'",
+            "median(b) over(partition by g)", "median(d) over(partition by id>9)",
+            "median(nvl(d,0)) over()", "timestampadd(month,1,tm)", "timestampadd(ss,30,tm)",
+            "to_char(to_timestamp(substr(ts,1,10),'yyyy-mm-dd') + 1.25,'yyyymmddhh24')",
+            "to_char(to_timestamp(ts,'yyyy-mm-dd') + 1.25,'yyyymmddhh24')"):
         yield "select id, %s from x0" % expression, {}
 
     for reason, expressions in (
@@ -295,13 +307,6 @@ def _reported():
                 "regexp_replace('a' || chr(10) || 'b','a.b','x')",)),
             ("a backspace on the target, listed in conversion_check.txt", (
                 r"regexp_replace('foo bar','\bbar','x')",)),
-            (_NO_RULE, (
-                "1,day(tm)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh:mi:ss'),'yyyymmddhh24miss')",
-                "cast('2310271618260172214' as integer)", "'2310271618260172214'::int",
-                "cast(d as number)", "d::number", "id as 'endtime'", "id as '\u540d\u79f0'",
-                "median(b) over(partition by g)", "timestampadd(month,1,tm)",
-                "to_char(to_timestamp(substr(ts,1,10),'yyyy-mm-dd') + 1.25,'yyyymmddhh24')",
-                "to_char(to_timestamp(ts,'yyyy-mm-dd') + 1.25,'yyyymmddhh24')")),
             (_TYPES, (
                 "vi * 2", "vi + 1", "id || b", "datediff(mi,tm,tm+1/24)",
                 "lpad(to_char(id || rank() over(partition by g order by id desc)),18,'0')")),
@@ -343,7 +348,7 @@ def _reported():
     yield "select b from x0 union all select null as b", {"gap": _TYPES}
     yield ("select g, null as r from x0 where id=1 union all "
            "select g, rank() over(order by id) as r from x0"), {"gap": _TYPES}
-    yield "select to_char(to_date(d8,'yyyymm'),'yyyymm') from d0", {"gap": _NO_RULE}
+    yield "select to_char(to_date(d8,'yyyymm'),'yyyymm') from d0", {}
     yield "select 'all' p, g, count(*) from x0 group by 'all', g", {"gap": _NO_RULE}
     yield "select id, g, grouping_id(), count(*) from x0 group by rollup(id,g)", {"gap": _NO_RULE}
     yield "select g, max(vi='12') from x0 group by g", {"gap": _NO_RULE}
@@ -387,7 +392,7 @@ def _reported():
            "INSERT (id,s,n) VALUES (t2.id,t2.g,t2.b)" % _SCHEMA), dict(
         filled("x_merge"), gap=_NO_RULE)
     yield "select analyze_statistics('%s.x_stats')" % _SCHEMA, {
-        "gap": _NO_RULE, "expected": [(0,)], "check": "select count(*) from %s.x_stats" % _SCHEMA}
+        "expected": [(0,)], "check": "select count(*) from %s.x_stats" % _SCHEMA}
 
 
 def _script(statements):

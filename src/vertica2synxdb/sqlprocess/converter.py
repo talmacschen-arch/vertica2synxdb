@@ -87,7 +87,7 @@ def do_function_conversion(input_file_name: str, stmts: List[str], ctx: JobConte
 
             pre_stmt = stmt_new  # chain to next rule
 
-        converted.append(_native_regexp_replace(pre_stmt))
+        converted.append(_widen_casts(_native_regexp_replace(pre_stmt)))
 
     return converted
 
@@ -156,6 +156,87 @@ def _native_regexp_replace(sql: str) -> str:
         else:
             native = "pg_catalog.regexp_replace(%s, %s, %s, 'g')" % (text, pattern, new)
         sql = sql[:m.start()] + native + sql[end:]
+    return sql
+
+
+# Not in the Java tool. On Vertica every integer type has 64 bits, and NUMBER without a precision
+# is NUMERIC(38,0). In code, as the target cannot cast a boolean to bigint: that needs a look at
+# the whole expression.
+_CAST_OPERATOR = re.compile(r"::\s*(?:(int|integer|smallint|tinyint)|(number)\b(?!\s*\())\b(?!\s*\[)",
+                            re.IGNORECASE)
+_CAST_CALL = re.compile(r"\bcast\s*\(", re.IGNORECASE)
+_CAST_TYPE = re.compile(r"\bas\s+(?:(int|integer|smallint|tinyint)|(number))\s*\Z", re.IGNORECASE)
+_QUOTED = re.compile(r"'[^']*'|--[^\n]*|/\*.*?\*/", re.DOTALL)
+_COMPARISON = re.compile(r"[<>=]|\b(?:is|like|ilike|in|between|and|or|not)\b", re.IGNORECASE)
+_BOOLEAN_CALL = re.compile(r"(?:\w+\.)?(?:\w*like|isutf8|bool_and|bool_or|every)\s*\Z", re.IGNORECASE)
+_NOT_A_CALL = {"and", "or", "not", "in", "when", "then", "else", "where", "on", "having", "select",
+               "by", "as", "like", "between", "case"}
+
+
+def _is_boolean(expression: str) -> bool:
+    """``expression`` without strings and comments. True if in doubt."""
+    expression = expression.strip()
+    if expression.lower() in ("true", "false"):
+        return True
+    if re.match(r"case\b", expression, re.IGNORECASE):
+        return False
+    flat, depth, last_open, groups = [], 0, 0, 0
+    for i, ch in enumerate(expression):
+        if ch == "(":
+            if depth == 0:
+                last_open, groups = i, groups + 1
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0:
+            flat.append(ch)
+    if _COMPARISON.search("".join(flat)):
+        return True
+    if groups == 1 and expression.endswith(")"):
+        name = expression[:last_open]
+        return _is_boolean(expression[1:-1]) if not name else bool(_BOOLEAN_CALL.match(name))
+    return False
+
+
+def _operand(masked: str, end: int) -> str:
+    """The expression that a ``::`` at ``end`` applies to."""
+    start = end = len(masked[:end].rstrip())
+    if masked[:end].endswith(")"):
+        depth = 0
+        while start > 0:
+            start -= 1
+            depth += {")": 1, "(": -1}.get(masked[start], 0)
+            if depth == 0:
+                break
+        name = re.search(r"[\w.]+\s*\Z", masked[:start])
+        if name and name.group().strip().lower() not in _NOT_A_CALL:
+            start = name.start()
+    else:
+        while start > 0 and re.match(r"[\w.]", masked[start - 1]):
+            start -= 1
+    return masked[start:end]
+
+
+def _widen_casts(sql: str) -> str:
+    masked = _QUOTED.sub(lambda m: "#" * len(m.group()), sql)    # same offsets
+    changes = []
+    for m in _CAST_OPERATOR.finditer(masked):
+        if m.group(2):
+            changes.append((m.start(), m.end(), "::numeric(38,0)"))
+        elif not _is_boolean(_operand(masked, m.start())):
+            changes.append((m.start(), m.end(), "::bigint"))
+    for m in _CAST_CALL.finditer(masked):
+        call = _call_arguments(masked, m.end())
+        if call is None:
+            continue
+        end = call[1] - 1
+        t = _CAST_TYPE.search(masked, m.end(), end)
+        if t and t.group(2):
+            changes.append((t.start(2), t.end(2), "numeric(38,0)"))
+        elif t and not _is_boolean(masked[m.end():t.start()]):
+            changes.append((t.start(1), t.end(1), "bigint"))
+    for start, end, new in sorted(changes, reverse=True):
+        sql = sql[:start] + new + sql[end:]
     return sql
 
 
