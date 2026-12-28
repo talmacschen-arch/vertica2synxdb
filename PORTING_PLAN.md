@@ -1398,3 +1398,9 @@ re-done as a thin FastAPI/Flask service as a separate track.
   As text, `max` / `min`, ORDER BY and comparisons give wrong results without an error, so
   `conversion_check.txt` now lists them ("Number sorted or compared as text"). Report only.
   Not followed: ORDER BY with a column number, and tables written by another SQL string.
+- **2026-12-28** — python job: `e2e_python_sql.py` also runs 117 SQL forms taken from
+  earlier migrations: 50 pass and 67 are marked as known gaps (22 need a function on the
+  target, 23 a conversion rule, 13 depend on a column type, 8 need orafce or a native
+  rewrite, 1 differs between the engines). `sum(varchar)` does not fail but
+  returns a wrong value: null as soon as one input is null. No product
+  change.

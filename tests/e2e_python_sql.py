@@ -41,6 +41,8 @@ _VARS = {"ARG_OPTIME": "20230920", "ARG_OPTIME_ISO": "2023-09-20",
 
 _ORAFCE = "needs the orafce library, not available on the target yet"
 _NO_RULE = "no conversion rule"
+_NO_FUNCTION = "function missing or wrong on the target"
+_TYPES = "depends on the column type"
 _TS = "to_timestamp(%s,'yyyy-mm-dd hh24:mi:ss')"
 _TS1, _TS2 = _TS % "ts1", _TS % "ts2"
 
@@ -246,6 +248,143 @@ def _customer_insert():
     yield block.strip().rstrip(";"), {"check": "select * from %s" % target}
 
 
+def _reported():
+    """SQL forms reported from earlier migrations, reduced to one expression each."""
+    yield ("create local temporary table x0 (id int, v varchar(20), vi varchar(20), d float, "
+           "b int, nm numeric(10,2), t varchar(60), ts varchar(30), g varchar(10), tm timestamp) "
+           "on commit preserve rows", {})
+    yield ("insert into x0 values (1,'4.00','12',1.5,9000000000,2.50,'a+b+c',"
+           "'2026-01-31 13:59:50','x','2026-01-31 13:14:15')", {})
+    yield ("insert into x0 values (2,'30.00','7',2.5,3,3.50,'0012-3 4:5',"
+           "'2026-02-01 00:10:00','y','2026-02-01 01:02:03')", {})
+    yield ("insert into x0 values (3,null,null,null,null,null,null,null,'x',null)",
+           {"check": "select * from x0"})
+
+    for expression in (
+            "g || b", "decode(d,1.5,1,0)", "decode(b,3,1,d)", "decode(b,3,1,4,2.5,5,7)",
+            "decode(g,'x','1','y','2','z','3','a','4','b','5','c','6','d','7',g)",
+            "decode(id,1,g||t,null)", "to_char(to_timestamp('1700000000'),'yyyymm')",
+            "cast('2310271618260172214' as int)", "datediff(s,tm,tm)",
+            "datediff(dd,'2026-01-01',tm)", "d::number(20,2)", "nvl(b,'0')", "nvl(b,d)", "nvl(d,0)",
+            "nvl(id,b)", "nvl(nm,0)", "nvl(id,nm)", "nvl(t,g)", "nvl2(g,'a','b')",
+            "regexp_substr(t,'[^+]+',1,3)", "substrb(t,1,3)",
+            r"regexp_substr('no:123,to','(?<=no\\:).*?(?=,to)')", "to_char(g)", "hash(g) is not null",
+            "trunc(b,2)", "trunc(id/7*100,2)", "round(id/7*100,2.0)::numeric(20,2)", "6/3.0",
+            "timestampdiff(second,tm,tm)", "regexp_like(vi,'^[0-9]{2}$')", "instr(t,'+',1,2)",
+            "to_number(v)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh24:mi:ss')-1,'yyyymmdd')"):
+        yield "select id, %s from x0" % expression, {}
+
+    for reason, expressions in (
+            (_NO_FUNCTION, (
+                "'w' || to_char(week('20231026'))", "to_char(tm)", "to_char(b)",
+                "length(translate(substr(to_char(now()),12,8),':',''))",
+                "decode(sign(instr(t,'+')-1),-1,decode(substr(t,3),'',substr(t,1,1),'p'),'q')",
+                "instr(t,'+')", "instr(t,'+',3)", "nvl(tm,'2026-01-01'::timestamp)", "nvl2(b,1,0)",
+                "sum(v) over(partition by g)", "isutf8(t)", "trunc(d,1)", "trunc(tm)",
+                "timestampadd(mi,30,tm)", "timestampadd(s,30,tm)", "timestampadd(minute,30,tm)",
+                "timestampadd(second,30,tm)", "timestampadd(hour,30,tm)", "timestampadd(dd,30,tm)",
+                "timestampadd('minute',30,tm)")),
+            (_ORAFCE, (
+                "regexp_replace(t,'-','')", "regexp_replace(t,'-| ','')",
+                "regexp_replace(substr(ts,1,10),'-','')", "regexp_replace(substr(t,1,5), '^(0+)', '')",
+                "regexp_replace(regexp_replace(ts,'-',''),':','')",
+                "substr(regexp_replace(ts,'-| |:',''),1,8)", "regexp_replace('00120','^(0*+)','')",
+                "regexp_instr(t,'b')")),
+            (_NO_RULE, (
+                "1,day(tm)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh:mi:ss'),'yyyymmddhh24miss')",
+                "cast('2310271618260172214' as integer)", "'2310271618260172214'::int",
+                "cast(d as number)", "d::number", "id as 'endtime'", "id as '\u540d\u79f0'",
+                "median(b) over(partition by g)", "timestampadd(month,1,tm)",
+                "to_char(to_timestamp(substr(ts,1,10),'yyyy-mm-dd') + 1.25,'yyyymmddhh24')",
+                "to_char(to_timestamp(ts,'yyyy-mm-dd') + 1.25,'yyyymmddhh24')")),
+            (_TYPES, (
+                "vi * 2", "vi + 1", "id || b", "datediff(mi,tm,tm+1/24)",
+                "lpad(to_char(id || rank() over(partition by g order by id desc)),18,'0')")),
+            ("NaN on Vertica, null on the target, for a single row", (
+                "round(stddev(b) over(partition by g),4)",))):
+        for expression in expressions:
+            yield "select id, %s from x0" % expression, {"gap": reason}
+
+    # Whole statements.
+    yield "select id from d0 where d8 <= '%(ARG_OPTIME)s' || '01'", {}
+    yield ("select id from x0 where substr(ts,1,10)='2026-01-31' "
+           "and ts <> '2026-01-31' || ' 00:00:00'"), {}
+    yield "select g, nvl(b,0) from x0 group by g, nvl(b,0)", {}
+    yield ("select case when s is null then '-' else s end x, count(*) from d0 "
+           "group by rollup(case when s is null then '-' else s end)"), {}
+    yield "select nvl(g,'-') p, sum(id) from x0 group by rollup(g) order by nvl(g,'-')", {}
+    yield ("select nvl(g,'-'), count(distinct decode(id,1,g||id,null)) from x0 "
+           "group by rollup(g)"), {}
+    yield ("select case when g is not null then max(vi) else '-' end p, count(distinct(case when "
+           "id<3 then g||id else null end)) from x0 group by cube(g,id)"), {}
+    yield "select 'all' p, g, count(*) from x0 group by grouping sets((g),()) order by p, g", {}
+    yield ("select g, sum(id), row_number() over(partition by 'all' order by sum(id) desc) "
+           "from x0 group by grouping sets((g),())"), {}
+    yield ("with q as (select '20231027' statis_date, id from x0) select statis_date, id from q "
+           "union select '20231028', 9"), {}
+    yield ("select id, strsplit(s\n using parameters separator=',') over(partition by id\n ,m) k "
+           "from d0 where id=2"), {"expected": [(2, "d"), (2, "e")]}
+    yield "select strcat(to_char(nvl(s,'-')))over(partition by m) from d0 where id=1", {
+        "expected": [("a,b,c",)]}
+    yield "select strcat(to_char(g)) from x0 where id=1", {"expected": [("x",)]}
+    yield ("create local temporary table xt1 (id int\n, s varchar(5)\n)\nON COMMIT PRESERVE ROWS\n"
+           "SEGMENTED BY hash( id\n , s\n ) ALL NODES"), {"check": "select * from xt1"}
+
+    yield "select g, sum(v) from x0 group by g", {"gap": _NO_FUNCTION}
+    yield "select avg(v) from x0", {"gap": _NO_FUNCTION}
+    for condition in ("b = vi", "vi = 12", "id < 3 and (case when g='x' then 1 else 0 end)"):
+        yield "select id from x0 where " + condition, {"gap": _TYPES}
+    yield "select a.id from x0 a join x0 b on a.d = b.v", {"gap": _TYPES}
+    yield "select b from x0 union all select null as b", {"gap": _TYPES}
+    yield ("select g, null as r from x0 where id=1 union all "
+           "select g, rank() over(order by id) as r from x0"), {"gap": _TYPES}
+    yield "select to_char(to_date(d8,'yyyymm'),'yyyymm') from d0", {"gap": _NO_RULE}
+    yield "select 'all' p, g, count(*) from x0 group by 'all', g", {"gap": _NO_RULE}
+    yield "select id, g, grouping_id(), count(*) from x0 group by rollup(id,g)", {"gap": _NO_RULE}
+    yield "select g, max(vi='12') from x0 group by g", {"gap": _NO_RULE}
+    yield "select min(id=1) from x0", {"gap": _NO_RULE}
+    yield ("select g, case when max(vi='7') then 'a' else 'b' end from x0 group by g"), {
+        "gap": _NO_RULE}
+    yield ("select id, (to_timestamp(ts,'yyyy-MM-dd HH24:mi:ss')\n -to_timestamp(case when g='x' "
+           "then '2026-01-31 13:59:40' else ts end,'yyyy-MM-dd HH24:mi:ss'))second w from x0"), {
+        "gap": _NO_RULE, "expected": [(1, 10), (2, 0), (3, None)]}
+    yield ("select id, s from (select id, strsplit(s using parameters separator=',') "
+           "over(partition by id) from d0 where id=2) h group by id, s"), {
+        "gap": _NO_RULE, "expected": [(2, "d"), (2, "e")]}
+    yield ("select id, strcat(s using parameters separator=';') over (partition by id order by d8 "
+           "asc) as f from d0 where id < 3"), {
+        "gap": _NO_RULE, "expected": [(1, "a,b,c"), (2, "d,e")]}
+
+    # One table each: a statement that fails must not change what the next one finds.
+    def table(name):
+        return "create table %s.%s (id int, s varchar(20), n int)" % (_SCHEMA, name), {}
+
+    def filled(name):
+        return {"check": "select id, s, n from %s.%s" % (_SCHEMA, name)}
+
+    for name in ("x_null", "x_with", "x_merge", "x_plain", "x_stats"):
+        yield table(name)
+    yield ("insert into %s.x_plain (id,s,n) select id, b, null n from x0" % _SCHEMA,
+           filled("x_plain"))
+    yield "create table %s.x_as as select distinct * from %s.x_plain where id<3" % (
+        _SCHEMA, _SCHEMA), {"check": "select * from %s.x_as" % _SCHEMA}
+    yield "select purge_table('%s.x_plain')" % _SCHEMA, {
+        "expected": [(3,)], "check": "select count(*) from %s.x_plain" % _SCHEMA}
+    yield "insert into %s.x_null (id,s,n) select 1,'x', null as n" % _SCHEMA, dict(
+        filled("x_null"), gap=_TYPES)
+    yield ("insert /*+ direct*/ into %s.x_with (id,s,n) with q as (select id,g from x0) "
+           "select id,g,null as n from q where id=1 union all "
+           "select id,g,rank() over(order by id) as n from q where id=2" % _SCHEMA), dict(
+        filled("x_with"), gap=_TYPES)
+    yield "insert into %s.x_merge values (1,'old',5)" % _SCHEMA, {}
+    yield ("MERGE /*+direct*/ INTO %s.x_merge t1 USING (select id, g, b from x0) t2 ON "
+           "(t1.id=t2.id) WHEN MATCHED THEN UPDATE SET n=t1.n+1 WHEN NOT MATCHED THEN "
+           "INSERT (id,s,n) VALUES (t2.id,t2.g,t2.b)" % _SCHEMA), dict(
+        filled("x_merge"), gap=_NO_RULE)
+    yield "select analyze_statistics('%s.x_stats')" % _SCHEMA, {
+        "gap": _NO_RULE, "expected": [(0,)], "check": "select count(*) from %s.x_stats" % _SCHEMA}
+
+
 def _script(statements):
     return "verticasql = []\n" + "".join(
         "verticasql.append('''%s ''' %% vars())\n" % sql for sql in statements)
@@ -347,7 +486,7 @@ def _check_truncate_option(dst):
 
 def main():
     warnings.simplefilter("ignore")  # Vertica CE warns about k-safety on every connect
-    cases = [c for part in (_setup, _functions, _tables, _customer_insert) for c in part()]
+    cases = [c for part in (_setup, _functions, _tables, _customer_insert, _reported) for c in part()]
     converted = _convert_statements([sql for sql, _options in cases])
     assert len(converted) == len(cases), "%d statements became %d" % (len(cases), len(converted))
 
