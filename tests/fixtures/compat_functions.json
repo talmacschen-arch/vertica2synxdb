@@ -575,5 +575,14 @@
 {"sql": "select instr('a+b','+',0,1)", "vertica": "error"},
 {"sql": "select instr('a+b','+',0)", "vertica": "error"},
 {"sql": "select instr('a+b','+',1,0)", "vertica": "error"},
-{"sql": "select instr('a+b','+',1,null)", "vertica": [null]}
+{"sql": "select instr('a+b','+',1,null)", "vertica": [null]},
+{"sql": "select vt_median(v) from (select null::numeric(12,2) v) x", "vertica": [null]},
+{"sql": "select vt_median(v) from (select null::numeric(12,2) v union all select null::numeric(12,2) v) x", "vertica": [null]},
+{"sql": "select vt_median(v) from (select 5::numeric(12,2) v) x", "vertica": ["5"]},
+{"sql": "select vt_median(v) from (select 5::numeric(12,2) v union all select null::numeric(12,2) v) x", "vertica": ["5"]},
+{"sql": "select vt_median(v) from (select 1.5::numeric(12,2) v union all select 2.5::numeric(12,2) v union all select 10::numeric(12,2) v union all select null::numeric(12,2) v) x", "vertica": ["2.5"]},
+{"sql": "select vt_median(v) from (select 1::numeric(12,2) v union all select 2::numeric(12,2) v) x", "vertica": ["1.5"]},
+{"sql": "select vt_median(v) from (select 1::numeric(12,2) v union all select 2::numeric(12,2) v union all select 3::numeric(12,2) v) x", "vertica": ["2"]},
+{"sql": "select vt_median(v) from (select 2::numeric(12,2) v union all select 2::numeric(12,2) v union all select null::numeric(12,2) v union all select 9::numeric(12,2) v union all select 9::numeric(12,2) v) x", "vertica": ["5.5"]},
+{"sql": "select vt_median(v) from (select -1::numeric(12,2) v union all select null::numeric(12,2) v union all select 0::numeric(12,2) v union all select null::numeric(12,2) v union all select 7::numeric(12,2) v union all select 8::numeric(12,2) v) x", "vertica": ["3.5"]}
 ]

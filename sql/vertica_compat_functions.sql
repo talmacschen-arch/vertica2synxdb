@@ -17,6 +17,15 @@ CREATE OR REPLACE FUNCTION public.textavg_final(numeric[]) RETURNS numeric
  LANGUAGE sql IMMUTABLE AS $$ select $1[1] / nullif($1[2], 0) $$;
 CREATE OR REPLACE AGGREGATE public.avg(text) (SFUNC = public.textavg_helper, STYPE = numeric[], FINALFUNC = public.textavg_final, INITCOND = '{0,0}');
 
+-- Converted SQL uses it for median(...) over (...). Nulls do not count.
+CREATE OR REPLACE FUNCTION public._final_median(numeric[]) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
+ select avg(val) from (
+   select val from unnest($1) val where val is not null order by 1
+   limit 2 - cardinality(array_remove($1, null)) % 2
+   offset greatest((cardinality(array_remove($1, null)) - 1) / 2, 0)
+ ) middle $$;
+CREATE OR REPLACE AGGREGATE public.vt_median(numeric) (SFUNC = array_append, STYPE = numeric[], FINALFUNC = public._final_median, INITCOND = '{}');
+
 -- to_char(value) without a format
 CREATE OR REPLACE FUNCTION public.to_char(timestamp) RETURNS varchar LANGUAGE sql STABLE AS $$ select $1::varchar $$;
 CREATE OR REPLACE FUNCTION public.to_char(timestamptz) RETURNS varchar LANGUAGE sql STABLE AS $$ select $1::varchar $$;
