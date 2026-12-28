@@ -87,9 +87,76 @@ def do_function_conversion(input_file_name: str, stmts: List[str], ctx: JobConte
 
             pre_stmt = stmt_new  # chain to next rule
 
-        converted.append(pre_stmt)
+        converted.append(_native_regexp_replace(pre_stmt))
 
     return converted
+
+
+# Not in the Java tool. The rules for regexp_replace need a plain column as first argument and
+# leave every other call to orafce, which the target may not have.
+_REGEXP_REPLACE = re.compile(r"oracle\.regexp_replace\s*\(", re.IGNORECASE)
+_PLAIN_CHARACTER = re.compile(r"'[^'\\.^$|?*+()\[\]{}]'\Z")
+_POSSESSIVE = re.compile(r"(\\.|\[\^?\]?[^\]]*\])|([*+?}])\+")
+
+
+def _call_arguments(sql: str, start: int):
+    """Arguments of the call whose "(" is before ``start``, and the offset after its ")".
+
+    None if the parentheses do not match or there is a comment.
+    """
+    args, depth, begin, i = [], 0, start, start
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'":
+            i = sql.find("'", i + 1)    # '' inside a string: the next string starts at once
+            if i < 0:
+                return None
+        elif sql.startswith(("--", "/*"), i):
+            return None
+        elif ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        elif ch in ",)" and not depth:
+            args.append(sql[begin:i].strip())
+            begin = i + 1
+            if ch == ")":
+                return args, begin
+        i += 1
+    return None
+
+
+def _without_possessive(pattern: str):
+    """The target has no possessive quantifiers (``a*+``). At the end of a pattern a plain one
+    matches the same. None if there is one elsewhere."""
+    def plain(m):
+        if m.group(1):
+            return m.group()
+        return m.group(2) if re.match(r"\)*\$?'\Z", pattern[m.end():]) else "\0"
+    result = _POSSESSIVE.sub(plain, pattern)
+    return None if "\0" in result else result
+
+
+def _native_regexp_replace(sql: str) -> str:
+    # From right to left, so that the arguments of a call are done before the call.
+    for m in reversed(list(_REGEXP_REPLACE.finditer(sql))):
+        call = _call_arguments(sql, m.end())
+        if call is None:
+            continue
+        args, end = call
+        if args[3:] not in ([], ["1"], ["1", "0"]) or len(args) < 2:
+            continue    # a start position, one occurrence, or modifiers
+        text, pattern, new = (args + ["''"])[:3]
+        if pattern.startswith("'"):
+            pattern = _without_possessive(pattern)
+            if pattern is None:
+                continue
+        if _PLAIN_CHARACTER.match(pattern) and re.match(r"'[^'\\]*'\Z", new):
+            native = "pg_catalog.replace(%s, %s, %s)" % (text, pattern, new)
+        else:
+            native = "pg_catalog.regexp_replace(%s, %s, %s, 'g')" % (text, pattern, new)
+        sql = sql[:m.start()] + native + sql[end:]
+    return sql
 
 
 def _find_and_process_way2(ctx: JobContext, pre_stmt: str, from_: str, to: str,

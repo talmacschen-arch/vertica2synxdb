@@ -594,16 +594,16 @@ CREATE TABLE temp_xxx1  with (appendonly=true, compresstype=zstd, compresslevel=
 
     hdsql.append('''pg_catalog.replace(a1.crt_time, '-', '') cnt_dt '''% vars())
 
-    hdsql.append('''oracle.regexp_replace(pg_catalog.replace(a1.crt_time, '-', ''), ':', '') '''% vars())
+    hdsql.append('''pg_catalog.replace(pg_catalog.replace(a1.crt_time, '-', ''), ':', '') '''% vars())
 
     # regular exp
     hdsql.append('''pg_catalog.regexp_replace(crt_time, '-| |:', '', 'g') cnt_dt '''% vars())
     hdsql.append('''pg_catalog.regexp_replace(b.crt_time, '-| |:', '', 'g') cnt_dt '''% vars())
-    hdsql.append('''oracle.regexp_replace(pg_catalog.regexp_replace(b.crt_time, '-| |:', '', 'g'), '-', '') '''% vars())
+    hdsql.append('''pg_catalog.replace(pg_catalog.regexp_replace(b.crt_time, '-| |:', '', 'g'), '-', '') '''% vars())
 
     # complex one
-    hdsql.append('''oracle.regexp_replace(substr(crt_time,1,10), '-', '') cnt_dt '''% vars())
-    hdsql.append('''oracle.regexp_replace(crt_time, '-', '', 1) cnt_dt '''% vars())
+    hdsql.append('''pg_catalog.replace(substr(crt_time,1,10), '-', '') cnt_dt '''% vars())
+    hdsql.append('''pg_catalog.replace(crt_time, '-', '') cnt_dt '''% vars())
 
 
     #**********************************

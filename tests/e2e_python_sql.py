@@ -76,6 +76,7 @@ def _functions():
             "regexp_replace(t, '[0-9]', '#')", "regexp_replace(t, 'x', 'y')",
             "regexp_replace(s, ',', ';')", r"regexp_replace(t, '([0-9])', '<\1>')",
             "regexp_replace(t, '.', 'q')", "regexp_replace(t, '$', '!')", "regexp_replace(t, '^', '!')",
+            "regexp_replace(nvl(t,''), '[0-9]+', '')",
             r"regexp_replace(t, '\.', '-')",
             "regexp_like(t, '[0-9]')", "regexp_like(t, 'X', 'i')", "regexp_not_like(t, '[0-9]')",
             "regexp_count(t, '[0-9]')",
@@ -147,7 +148,6 @@ def _functions():
     # Known to differ.
     for expression, reason in (
             ("f::numeric(10,2) * 2", "rule adds ::text"),
-            ("regexp_replace(nvl(t,''), '[0-9]+', '')", _ORAFCE),
             ("regexp_instr(t, '[0-9]')", _ORAFCE),
             ("tm + 1", _NO_RULE), ("d8 = 20260131", _NO_RULE)):
         yield "select id, %s from d0" % expression, {"gap": reason}
@@ -279,17 +279,22 @@ def _reported():
             "timestampadd(mi,30,tm)", "timestampadd(s,30,tm)", "timestampadd(minute,30,tm)",
             "timestampadd(second,30,tm)", "timestampadd(hour,30,tm)", "timestampadd(dd,30,tm)",
             "timestampadd('minute',30,tm)",
-            "timestampadd('month',1,tm)", "trunc(4.35::float,2)", "instr(t,'+',-1)"):
+            "timestampadd('month',1,tm)", "trunc(4.35::float,2)", "instr(t,'+',-1)",
+            "instr(t,'+',3,1)", "instr(t,'+',-1,2)",
+            "regexp_replace(t,'-','')", "regexp_replace(t,'-| ','')",
+            "regexp_replace(substr(ts,1,10),'-','')", "regexp_replace(substr(t,1,5), '^(0+)', '')",
+            "regexp_replace(regexp_replace(ts,'-',''),':','')",
+            "substr(regexp_replace(ts,'-| |:',''),1,8)", "regexp_replace('00120','^(0*+)','')",
+            "regexp_replace(nvl(t,'(,'),\n '[0-9]+', ')')", "regexp_replace(trim(t),'[+]')",
+            "regexp_replace(t,'[a-c]','x',1,0)"):
         yield "select id, %s from x0" % expression, {}
 
     for reason, expressions in (
-            ("a start above 1 gives a position that is too high", ("instr(t,'+',3,1)",)),
-            (_ORAFCE, (
-                "regexp_replace(t,'-','')", "regexp_replace(t,'-| ','')",
-                "regexp_replace(substr(ts,1,10),'-','')", "regexp_replace(substr(t,1,5), '^(0+)', '')",
-                "regexp_replace(regexp_replace(ts,'-',''),':','')",
-                "substr(regexp_replace(ts,'-| |:',''),1,8)", "regexp_replace('00120','^(0*+)','')",
-                "regexp_instr(t,'b')")),
+            (_ORAFCE, ("regexp_instr(t,'b')", "regexp_replace(t,'[0-9]','x',3)")),
+            ("a dot also matches a line break on the target", (
+                "regexp_replace('a' || chr(10) || 'b','a.b','x')",)),
+            ("a backspace on the target, listed in conversion_check.txt", (
+                r"regexp_replace('foo bar','\bbar','x')",)),
             (_NO_RULE, (
                 "1,day(tm)", "to_char(to_timestamp(ts,'yyyy-mm-dd hh:mi:ss'),'yyyymmddhh24miss')",
                 "cast('2310271618260172214' as integer)", "'2310271618260172214'::int",

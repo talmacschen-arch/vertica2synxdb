@@ -5,7 +5,8 @@ Not in the Java tool. The job only converts SQL written as ``verticasql`` /
 unchanged while the script was reported as PASS. This check lists
 
   * SQL strings in the source script that were not converted,
-  * Vertica-only syntax left in the converted script, and
+  * Vertica-only syntax left in the converted script,
+  * the word boundary ``\\b`` in a regular expression, and
   * ``::numeric(p,s)::text`` values that are sorted or compared: as text '9.00' is
     greater than '10.00', so the SQL runs but the result can be wrong. A rule in v2h.json
     adds the ``::text``. A column alias is followed within one SQL string; ``ORDER BY 2``
@@ -57,6 +58,8 @@ _SQL_LEFTOVERS = re.compile(
     r"|move_partitions_to_table|copy_partitions_to_table|drop_partitions|copy_table"
     r"|purge_table|purge_partition|make_ahm_now)\s*\(",
     re.IGNORECASE)
+# \b is a backspace on the target and \B a backslash: the pattern does not match, without an error.
+_WORD_BOUNDARY = re.compile(r"\bregexp_\w+\s*\([^;]{0,200}?'[^'\n]*?\\b", re.IGNORECASE)
 _CONNECTION_LEFTOVERS = re.compile(
     r"\bvsql\s+-|\bdsn\s*=\s*vertica\w*", re.IGNORECASE)
 
@@ -123,10 +126,10 @@ def find_vertica_leftovers(converted_lines: Sequence[str]) -> List[Finding]:
     text = "\n".join(converted_lines)
     findings = []
 
-    def scan(pattern, where, base):
+    def scan(pattern, where, base, kind="Vertica syntax left"):
         for hit in pattern.finditer(where):
             findings.append(Finding(
-                _line_at(text, base + hit.start()), "Vertica syntax left", _one_line(hit.group())))
+                _line_at(text, base + hit.start()), kind, _one_line(hit.group())))
 
     code = text
     for m in _TOKEN.finditer(text):
@@ -134,6 +137,8 @@ def find_vertica_leftovers(converted_lines: Sequence[str]) -> List[Finding]:
         if m.group("q") is not None:
             body = _SQL_COMMENT.sub(lambda c: _blank(c.group()), m.group("body"))
             scan(_SQL_LEFTOVERS, body, m.start("body"))
+            scan(_WORD_BOUNDARY, body, m.start("body"),
+                 "Regex \\b is not a word boundary on the target")
             scan(_CONNECTION_LEFTOVERS, m.group("body"), m.start("body"))
     scan(_CODE_LEFTOVERS, code, 0)
     return sorted(findings)

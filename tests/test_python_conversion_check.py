@@ -57,6 +57,18 @@ def test_converted_sql_is_not_reported(tmp_path, statement):
     assert report == ["nothing to review"]
 
 
+@pytest.mark.parametrize("call, reported", [
+    (r"regexp_replace(a, '\bx', '')", True),
+    (r"regexp_like(nvl(a,'-'), 'x\\b')", True),
+    (r"regexp_replace(a, '[a-b]', 'b')", False),
+    (r"replace(a, '\b', '')", False),
+])
+def test_word_boundary_is_reported(call, reported):
+    found = find_vertica_leftovers(["sql = r'''select 1,", call + " from t'''"])
+    assert [(f.line, f.kind) for f in found] == (
+        [(2, "Regex \\b is not a word boundary on the target")] if reported else [])
+
+
 def test_each_script_is_checked_against_its_own_converted_blocks(tmp_path):
     # Same line number: converted in a.py, not in b.py.
     _ok, report, _c = _run(tmp_path, {

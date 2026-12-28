@@ -140,6 +140,54 @@ def test_single_plain_character_still_uses_replace(ctx):
         "select pg_catalog.replace(a, ',', 'x')")
 
 
+_NATIVE = "pg_catalog.regexp_replace(%s, 'g')"
+
+
+@pytest.mark.parametrize("call, expected", [
+    ("regexp_replace(t,'-','')", "pg_catalog.replace(t, '-', '')"),
+    ("regexp_replace(t,'-| ','')", _NATIVE % "t, '-| ', ''"),
+    ("REGEXP_REPLACE ( a.t , '-| ' ,'' )", _NATIVE % "a.t, '-| ', ''"),
+    ("regexp_replace(substr(ts,1,10),'-','')", "pg_catalog.replace(substr(ts,1,10), '-', '')"),
+    ("regexp_replace(nvl(t,'(,'), '[0-9]+', ')')", _NATIVE % "nvl(t,'(,'), '[0-9]+', ')'"),
+    ("substr(regexp_replace(ts,'-| |:',''),1,8)",
+     "substr(" + _NATIVE % "ts, '-| |:', ''" + ",1,8)"),
+    ("regexp_replace(regexp_replace(ts,'-',''),'a|b','')",
+     _NATIVE % "pg_catalog.replace(ts, '-', ''), 'a|b', ''"),
+    ("regexp_replace(a||'it''s','x+',b)", _NATIVE % "a||'it''s', 'x+', b"),
+    ("regexp_replace(trim(t),'a+')", _NATIVE % "trim(t), 'a+', ''"),
+    ("regexp_replace(t, p, 'x')", _NATIVE % "t, p, 'x'"),
+    # A backslash in the replacement has a meaning only in regexp_replace.
+    ("regexp_replace(trim(t),'x','\\\\')", _NATIVE % "trim(t), 'x', '\\\\'"),
+    # The defaults, written out.
+    ("regexp_replace(t,'-','',1)", "pg_catalog.replace(t, '-', '')"),
+    ("regexp_replace(t,'a+','',1,0)", _NATIVE % "t, 'a+', ''"),
+])
+def test_regexp_replace_becomes_native(ctx, call, expected):
+    assert _functions("select %s from x" % call, ctx) == "select %s from x" % expected
+
+
+@pytest.mark.parametrize("pattern, expected", [
+    ("^(0*+)", "^(0*)"), ("a++", "a+"), ("a?+$", "a?$"), ("[0-9]{2}+", "[0-9]{2}"),
+    ("[+*]+", "[+*]+"),            # not possessive: the first + is in brackets
+    (r"a\*+", r"a\*+"),            # one or more *
+])
+def test_possessive_quantifier_at_the_end_is_plain(ctx, pattern, expected):
+    assert _functions("select regexp_replace(t,'%s','')" % pattern, ctx) == (
+        "select " + _NATIVE % ("t, '%s', ''" % expected))
+
+
+@pytest.mark.parametrize("call", [
+    "regexp_replace(t,'a+','',3)",          # start position
+    "regexp_replace(t,'a+','',1,2)",        # one occurrence only
+    "regexp_replace(t,'a+','',1,0,'i')",    # modifiers
+    "regexp_replace(t,'a*+a','')",          # possessive: a plain quantifier would match more
+    "regexp_replace(t,'a+' /* it's */,'')",
+    "regexp_replace(t,'a+',''",             # parentheses do not match
+])
+def test_regexp_replace_without_a_native_form_is_left_alone(ctx, call):
+    assert _functions("select " + call, ctx) == "select oracle." + call
+
+
 @pytest.mark.parametrize("sql", [
     "select datediff('quarter', a, b)",       # would silently be counted in seconds
     "select timestampdiff(microsecond, a, b)",
