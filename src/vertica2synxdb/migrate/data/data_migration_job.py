@@ -1211,6 +1211,8 @@ class DataMigrationJob(Job):
         for _ in range(1000):
             try_port = start_port + random.randint(0, last_port - start_port)
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            # As Java's ServerSocket and gpfdist do: a port in TIME_WAIT is free.
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("", try_port))
                 s.close()

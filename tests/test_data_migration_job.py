@@ -14,6 +14,8 @@ A live e2e (tests/live_smoke_m7b.py) proves the real V25→SynxDB copy.
 """
 
 import os
+import random
+import socket
 
 import pytest
 
@@ -596,6 +598,37 @@ def test_load_with_separate_gpfdist(monkeypatch, ext_path, url):
     assert n == 1
     create = [s for s in exec_sqls if "create external table" in s][0]
     assert "location ('%s')" % url in create
+
+
+def _listen_in_gpfdist_range():
+    for port in range(20000, 20101):
+        server = socket.socket()
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            server.bind(("", port))
+            server.listen(1)
+            return server, port
+        except OSError:
+            server.close()
+    pytest.skip("no free port in 20000-20100")
+
+
+def test_port_of_a_finished_gpfdist_is_free_again(monkeypatch):
+    # Every load starts a gpfdist and kills it. Its connections stay in TIME_WAIT for a minute;
+    # if that counts as in use, about 100 loads in a minute use up all ports and the job fails.
+    server, port = _listen_in_gpfdist_range()
+    monkeypatch.setattr(random, "randint", lambda low, high: port - 20000)
+    with server:
+        assert DataMigrationJob._find_free_port() == -1     # still listening
+        client = socket.create_connection(("127.0.0.1", port))
+        conn, _ = server.accept()
+        conn.close()                                        # the server closes first
+        assert client.recv(1) == b""
+        client.close()
+
+    with socket.socket() as plain, pytest.raises(OSError):  # there is a TIME_WAIT
+        plain.bind(("", port))
+    assert DataMigrationJob._find_free_port() == port
 
 
 def test_ensure_datalake_fdw_objects_builds_setup_ddl(monkeypatch):
