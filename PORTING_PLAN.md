@@ -1480,3 +1480,13 @@ re-done as a thin FastAPI/Flask service as a separate track.
   column list the target takes the first column: two million rows with one date there were all on
   one of 8 segments. Compared with a table distributed by the join column, a join took 685 instead
   of 289 ms and a GROUP BY 538 instead of 157 ms (distributed at random: 350 and 231 ms).
+- **2026-12-29** — `timestampdiff_ss` is one SQL expression now, about three times as fast as the
+  PL/pgSQL version, and is part of `sql/vertica_compat_functions.sql`.
+- **2026-12-29** — data job: a port that a finished gpfdist used is free again at once, as in Java
+  (`SO_REUSEADDR`). Before, it counted as in use for a minute (TIME_WAIT), so a job failed with
+  "FAIL, find available port" after about 100 loads in a minute.
+- **2026-12-29** — `matrix` in `e2e_m11.py` ports `run_e2e_data_test_diff_parameters.sh`: 11
+  configurations (way, COPY, encoding, replacing 0x00 / 0x01, separate gpfdist, HDFS) for each of
+  the 12 scripts. It checks in every data job that the configuration is in effect, and in the log
+  that the load took that path. It found the port error above. Case 6_3, behind nginx, is not
+  ported; it is commented out in the Java script too.
