@@ -33,6 +33,7 @@ Exit code 0 = every scenario PASSED; non-zero = at least one FAILED.
 """
 
 import contextlib
+import functools
 import io
 import json
 import os
@@ -357,6 +358,9 @@ def _hdfs_opts(clean_action):
 # --------------------------------------------------------------------------- #
 # one tool invocation (= one Java `run.sh ...`)                               #
 # --------------------------------------------------------------------------- #
+_DATA_RUNS = []     # (argv, the parameters in effect) of every data job, for the matrix
+
+
 def run_tool(argv):
     """Reproduce ``__main__.main`` for one invocation, injecting passwords from
     env after the config is parsed. Returns 0 (success) / 1 (failure), like the
@@ -382,6 +386,15 @@ def run_tool(argv):
     # here. Override/clear with V2S_VSQL_BENIGN_STDERR (comma-separated).
     ctx.vsql_benign_stderr_markers = [
         m for m in _env("V2S_VSQL_BENIGN_STDERR", "0-safe").split(",") if m]
+
+    if ctx.job_type == "data":
+        _DATA_RUNS.append((argv, {
+            "data-migration-way": ctx.get_data_migration_way(),
+            "load-with-copy-from": ctx.is_load_with_copy_from(),
+            "extable-create-encoding": ctx.get_extable_create_encoding(),
+            "do-replace-0x00": ctx.is_do_replace_0x00(),
+            "do-replace-0x01": ctx.is_do_replace_0x01(),
+            "use-separate-gpfdist": ctx.is_use_separate_gpfdist()}))
 
     log_opened = False
     try:
@@ -1967,6 +1980,112 @@ def scenario_c1(config):
     return bad
 
 
+# --------------------------------------------------------------------------- #
+# run_e2e_data_test_diff_parameters.sh: the same scripts under 11 configurations #
+# --------------------------------------------------------------------------- #
+# data_test_diff_parameters.list.txt, in its order. test_pipeline_model_data_compare_new.sh is
+# three scenarios here.
+_MATRIX_SCENARIOS = [
+    "diff_target_table_name", "pipeline", "schema_map_json", "pipeline_orientation",
+    "data_separator", "data_batch_size", "data_extra_where", "data_boundary", "data_split",
+    "hd_has_more_cols", "dup_dist_col", "multiple_period", "multi_table", "pk_uk"]
+
+_GPFDIST = "start gpfdist with command"
+_COPY = "sql [COPY "
+_FOREIGN = "create foreign table"
+# case -> (way, COPY, encoding, replace 0x00 and 0x01, separate gpfdist, in the log, not in the log).
+# Case 6_3 (6_2 behind nginx) is commented out in the Java script as well.
+_MATRIX = {
+    "1": ("select-together", False, "UTF8", False, False, [_GPFDIST, "ENCODING 'UTF8'"], [_COPY]),
+    "1_1": ("select-together", False, "LATIN1", False, False,
+            [_GPFDIST, "ENCODING 'LATIN1'"], [_COPY, "ENCODING 'UTF8'"]),
+    "1_2": ("select-together", False, "UTF8", True, False, [_GPFDIST], [_COPY]),
+    "4": ("select-vsql", False, "UTF8", False, False, [_GPFDIST, "vsql script path"], [_COPY]),
+    "4_1": ("select-vsql", False, "UTF8", True, False, [_GPFDIST, "vsql script path"], [_COPY]),
+    "2": ("select-fetch", False, "UTF8", False, False, [_GPFDIST], [_COPY]),
+    "3": ("hdfs", False, "UTF8", False, False, ["EXPORT TO PARQUET", _FOREIGN], [_COPY]),
+    "5_1": ("select-together", True, "UTF8", False, False, [_COPY], [_GPFDIST]),
+    "5_2": ("select-vsql", True, "UTF8", False, False, [_COPY, "vsql script path"], [_GPFDIST]),
+    "6_1": ("select-together", False, "UTF8", False, True, ["location ('gpfdist://"],
+            [_GPFDIST, _COPY]),
+    "6_2": ("select-vsql", False, "UTF8", False, True,
+            ["location ('gpfdist://", "vsql script path"], [_GPFDIST, _COPY]),
+}
+
+
+def _matrix_case(config, case):
+    """All scenarios with the parameters of one case in the config file, as in Java. Each
+    scenario logs to its own file. Checks that the parameters are in effect in every data job
+    and that the log shows the path they stand for, not only that the jobs succeed."""
+    way, copy, encoding, replace, separate, expect, unexpect = _MATRIX[case]
+    want = {"data-migration-way": way, "load-with-copy-from": copy,
+            "extable-create-encoding": encoding, "do-replace-0x00": replace,
+            "do-replace-0x01": replace, "use-separate-gpfdist": separate}
+    with open(config, encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg.update({k: str(v).lower() if isinstance(v, bool) else v for k, v in want.items()})
+
+    work = os.path.join(_WORK, "matrix_" + case)
+    if os.path.isdir(work):
+        shutil.rmtree(work)
+    data_dir = os.path.join(work, "gpfdist", "v2s_data")
+    os.makedirs(data_dir)
+    if way == "hdfs":
+        _clean_hdfs()
+        cfg.update({"hdfs-cluster-name": _hdfs_cluster_label(), "hdfs-host": _hdfs_host(),
+                    "hdfs-port": _hdfs_webhdfs_port(), "hdfs-folder-root": _hdfs_folder_root(),
+                    "hdfs-folder-root-cluster-name": _hdfs_export_cluster(),
+                    "hdfs-tabledata-clean-action": "execute",
+                    "hdfs-tabledata-clean-user": _hdfs_clean_user()})
+
+    with contextlib.ExitStack() as stack:
+        if separate:
+            _proc, port = stack.enter_context(
+                _own_gpfdist(os.path.dirname(data_dir), os.path.join(work, "gpfdist.log")))
+            cfg.update({"separate-gpfdist-datadir": data_dir,
+                        "separate-gpfdist-host": os.environ.get("VT2HD_CONTAINER_HOST_IP")
+                        or socket.gethostbyname(socket.gethostname()),
+                        "separate-gpfdist-port": str(port),
+                        "separate-gpfdist-external-table-path": "v2s_data"})
+        case_config = os.path.join(os.path.dirname(config), "v2h-matrix-%s.json" % case)
+        with open(case_config, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+        bad = 0
+        for name in _MATRIX_SCENARIOS:
+            log = os.path.join(work, name + ".log")
+            del _DATA_RUNS[:]
+            started = time.time()
+            with open(log, "w", encoding="utf-8") as f, \
+                    contextlib.redirect_stdout(f), contextlib.redirect_stderr(f):
+                rc = SCENARIOS[name](case_config)
+            with open(log, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            problems = [] if rc == 0 else ["rc=%s" % rc]
+            if not _DATA_RUNS:
+                problems.append("no data job")
+            for argv, actual in _DATA_RUNS:
+                # test_data_boundary_data_2.sh sets the way itself in one step
+                own = {"data-migration-way"} if "--data-migration-way" in argv else set()
+                problems += ["%s is %s" % (k, actual[k]) for k in want
+                             if k not in own and actual[k] != want[k]]
+            # dup_dist_col has no rows, so nothing is loaded
+            if name != "dup_dist_col":
+                problems += ["not in the log: " + m for m in expect if m not in text]
+            problems += ["in the log: " + m for m in unexpect if m in text]
+            print("  matrix %-4s %-24s %3d data jobs %4ds  %s" % (
+                case, name, len(_DATA_RUNS), time.time() - started,
+                "FAIL %s, see %s" % (sorted(set(problems)), log) if problems else "PASS"), flush=True)
+            bad |= bool(problems)
+    return int(bad)
+
+
+def scenario_matrix(config):
+    """All cases, about 20 minutes. ``matrix_1_1`` runs one; cases that run at the same time
+    need their own V2S_DST_DB and V2S_E2E_WORKDIR."""
+    return int(any([_matrix_case(config, case) for case in _MATRIX]))
+
+
 SCENARIOS = {
     "empty_table": scenario_empty_table,
     "commu_day": scenario_commu_day,
@@ -2007,7 +2126,9 @@ SCENARIOS = {
     "demo_python": scenario_demo_python,
     "demo_python_2": scenario_demo_python_2,
     "e": scenario_e,
+    "matrix": scenario_matrix,
 }
+SCENARIOS.update({"matrix_" + case: functools.partial(_matrix_case, case=case) for case in _MATRIX})
 
 
 def main(argv=None):

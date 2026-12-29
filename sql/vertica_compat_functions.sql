@@ -118,6 +118,23 @@ END
 $$;
 CREATE OR REPLACE FUNCTION public.instr(str text, sub text, start integer) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ select public.instr($1::varchar, $2::varchar, $3, 1) $$;
 
+-- datediff: the number of unit boundaries between two times; weeks start on Sunday. One SQL
+-- expression, which the target puts into the query: about three times as fast as PL/pgSQL.
+-- An unknown unit fails: its text is cast to a number.
+CREATE OR REPLACE FUNCTION public.timestampdiff_ss(units varchar, start_t timestamp, end_t timestamp) RETURNS bigint LANGUAGE sql IMMUTABLE AS $$
+ select case
+  when $1 is null then null
+  when lower($1) in ('second', 'ss', 's') then extract(epoch from date_trunc('second', $3) - date_trunc('second', $2))::bigint
+  when lower($1) in ('minute', 'mi', 'n') then (extract(epoch from date_trunc('minute', $3) - date_trunc('minute', $2)) / 60)::bigint
+  when lower($1) in ('hour', 'hh') then (extract(epoch from date_trunc('hour', $3) - date_trunc('hour', $2)) / 3600)::bigint
+  when lower($1) in ('day', 'dd', 'd') then ($3::date - $2::date)::bigint
+  when lower($1) in ('week', 'wk', 'ww') then ((date_trunc('week', $3 + interval '1 day')::date - date_trunc('week', $2 + interval '1 day')::date) / 7)::bigint
+  when lower($1) in ('month', 'mm', 'm') then ((date_part('year', $3) - date_part('year', $2)) * 12 + date_part('month', $3) - date_part('month', $2))::bigint
+  when lower($1) in ('year', 'yyyy', 'yy') then (date_part('year', $3) - date_part('year', $2))::bigint
+  else ('timestampdiff_ss: unsupported unit ' || $1)::bigint
+ end $$;
+CREATE OR REPLACE FUNCTION public.timestampdiff_ss(units varchar, start_t timestamptz, end_t timestamptz) RETURNS bigint LANGUAGE sql STABLE AS $$ select public.timestampdiff_ss($1, $2::timestamp, $3::timestamp) $$;
+
 -- An unknown date part fails: its text is cast to an integer.
 -- Months are added as in Vertica: from the last day of a month to the last day of a month.
 CREATE OR REPLACE FUNCTION public.vt_add_months(timestamp, bigint) RETURNS timestamp LANGUAGE sql IMMUTABLE AS $$
